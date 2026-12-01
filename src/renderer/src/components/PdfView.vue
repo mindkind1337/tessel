@@ -22,6 +22,9 @@ const pagesEl = ref(null)
 const sizes = ref([]) // [{ w, h }] at scale 1, per page
 
 let pdf = null
+// pdf.js's loading task of the document open (or being read): what ends it
+// (a document itself has no destroy() in pdf.js 6).
+let task = null
 let observer = null
 let resizeObs = null
 const drawn = new Map() // page number -> scale it was drawn at
@@ -37,8 +40,18 @@ function close() {
   if (observer) observer.disconnect()
   observer = null
   drawn.clear()
-  if (pdf) pdf.destroy().catch(() => {})
+  endTask(task)
+  task = null
   pdf = null
+}
+// Never throws: closing must not stop the next file from loading.
+function endTask(one) {
+  try {
+    const ended = one && typeof one.destroy === 'function' ? one.destroy() : null
+    if (ended && typeof ended.catch === 'function') ended.catch(() => {})
+  } catch {
+    /* already gone */
+  }
 }
 
 let seq = 0
@@ -57,9 +70,13 @@ async function load() {
       return
     }
     const lib = await pdfjs()
-    const doc = await lib.getDocument({ data: r.bytes, isEvalSupported: false, enableXfa: false }).promise
+    if (my !== seq) return
+    const mine = lib.getDocument({ data: r.bytes, isEvalSupported: false, enableXfa: false })
+    // Kept at once: another file or the tab closing ends this read too.
+    task = mine
+    const doc = await mine.promise
     if (my !== seq) {
-      doc.destroy().catch(() => {})
+      endTask(mine)
       return
     }
     pdf = doc
