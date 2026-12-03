@@ -168,6 +168,14 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   this computer's. A model the host's Codex does not have is not asked for
   when the pane starts: the host's default model runs instead of every
   message being refused.
+- **Agent updates on a host** (Claude Code, Codex): when a host connects,
+  Tessel reads which version it runs and tells you once when a newer one is
+  out. *Update on the host…* (the toast, or Settings → Agents → *On your SSH
+  hosts*) shows the exact command, then runs it in a terminal on the host:
+  npm in the folder the agent is really installed in (sudo only when that
+  folder is the system's), or Claude Code's own `claude update`. Nothing is
+  updated by itself; an install Tessel does not recognise is only reported.
+  After a Codex update its model list is read again.
 - **tessel-host on the server** (like VS Code's server; experimental, off by
   default: per host, Advanced → *Tessel daemon on the server*): at the next
   connection to that host, Tessel looks for its own small daemon there and puts

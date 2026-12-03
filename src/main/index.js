@@ -3788,6 +3788,8 @@ async function checkAgentUpdates(opts = {}) {
   return r
 }
 ipcMain.handle('agentUpdates:status', () => agentUpdates.status())
+// The latest version of agents found on an SSH host (hostAgentUpdates.js).
+ipcMain.handle('agentUpdates:latestFor', (_evt, q = {}) => agentUpdates.latestFor(q && q.ids, { force: !!(q && q.force) }).catch(() => ({})))
 ipcMain.handle('agentUpdates:check', (_evt, q = {}) =>
   checkAgentUpdates({ force: !!(q && q.force) }).catch((err) => ({ error: err.message, agents: {}, newlyFound: [] }))
 )

@@ -134,6 +134,8 @@ export const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
 const HOST_PATHS = { '@node': 'node', '@npm': 'npm', '@prefix': 'npmPrefix', '@snap': 'snap', '@curl': 'curl', '@wget': 'wget' }
 const absPath = (v) => (v.startsWith('/') && v.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(v) ? v : null)
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
+// claudeVersion, installs: { claude, codex: { real, writable, npm } }: how
+// each is installed there, for its update on the host (hostAgentUpdates.js).
 // codexVersion / codexNoDaemon: the Codex found there (its --version, and
 // whether its --help has --no-daemon: Codex 0.156+), null when not found or
 // it did not answer in time.
@@ -145,7 +147,7 @@ export function codexKnownArg(known) {
   return [`codex.known.${known.version}.nd${known.noDaemon ? 1 : 0}`]
 }
 export function emptyHost() {
-  return { node: null, nodeMajor: null, npm: null, npmPrefix: null, npmWritable: null, snap: null, curl: null, wget: null, os: null, codexVersion: null, codexNoDaemon: null }
+  return { node: null, nodeMajor: null, npm: null, npmPrefix: null, npmWritable: null, snap: null, curl: null, wget: null, os: null, codexVersion: null, codexNoDaemon: null, claudeVersion: null, installs: {} }
 }
 export function parseAgentTools(text) {
   const out = { claude: null, codex: null, vscodeClaude: null, bins: {}, host: emptyHost(), uid: null, partial: false }
@@ -173,6 +175,16 @@ export function parseAgentTools(text) {
         if (value.split(/\s+/).some((r) => r && r !== 'codex')) out.partial = true
       } else if (name === '@codexv') {
         if (/^\d{1,4}\.\d{1,4}(?:\.\d{1,6})?(?:[-+.][0-9A-Za-z.]{1,40})?$/.test(value) && out.host.codexVersion == null) out.host.codexVersion = value
+      } else if (name === '@claudev') {
+        // Claude Code's version, read from its files there (never run).
+        if (CODEX_VERSION.test(value) && out.host.claudeVersion == null) out.host.claudeVersion = value
+      } else if (name === '@inst') {
+        // How Claude Code or Codex is installed: `<agent> <w> <n> <real path>`
+        // (w: its npm folder is the user's, n: that prefix has its own npm;
+        // "-": not an npm package).
+        const m = /^(claude|codex) ([01-]) ([01-]) (\/.*)$/.exec(value)
+        const real = m ? absPath(m[4]) : null
+        if (real && !own(out.host.installs, m[1])) out.host.installs[m[1]] = { real, writable: m[2] === '-' ? null : m[2] === '1', npm: m[3] === '-' ? null : m[3] === '1' }
       } else if (name === '@codexnd') {
         if ((value === '1' || value === '0') && out.host.codexNoDaemon == null) out.host.codexNoDaemon = value === '1'
       }

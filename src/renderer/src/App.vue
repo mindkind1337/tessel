@@ -11,6 +11,7 @@ import ProjectLauncher from './components/ProjectLauncher.vue'
 import { allowDropRetry, droppedRemotePane, emptiedWorkspaceChoice, launcherAgents, launcherShells, projectOpenChoice, rememberedValue, remoteAgentFound } from './projectLauncher'
 import { claudeStartChoice, codexResumes, hostMenuAgents, needsRemoteAgentCheck, remoteAgentLine, hostRunsAsRoot, hasClaudeYoloFlag, rootSafeClaudeArgs, rootRefusalWatcher, hostCodexNoDaemon, remoteCodexNoDaemon, codexNoDaemonRefusalWatcher } from './remoteAgentLaunch'
 import { remoteInstallLine, remoteInstallPlan } from './remoteAgentInstalls'
+import { hostUpdates, hostUpdateActions, hostUpdateRows, hostUpdateTold, hostInstalledVersion, remoteUpdatePlan, remoteUpdateLine, newerVersion, HOST_UPDATE_AGENTS } from './hostAgentUpdates'
 import { createFloatingTerminal, isFloatingToggleKey } from './floatingTerminal'
 import BrandIcon from './components/BrandIcon.vue'
 import SidePanel from './components/SidePanel.vue'
@@ -41,7 +42,7 @@ import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
-import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels } from './agentModels'
+import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels, rereadHostModelsSoon } from './agentModels'
 import { THEMES } from './themes'
 import McpDialog from './components/McpDialog.vue'
 import SkillsDialog from './components/SkillsDialog.vue'
@@ -6970,6 +6971,7 @@ let offRemoteAgents = null
 function onRemoteAgentsStatus(st) {
   if (!st || typeof st.hostId !== 'string') return
   if (!st.error) remoteAgentTools[st.hostId] = st
+  noteHostAgentVersions(st)
   if (st.claude || st.vscodeClaude || remoteAgentOffered.has(st.hostId)) return
   // A partial check (the login shell ran out of time) does not say it is missing.
   if (st.error || st.partial || (st.shim && st.shim !== 'ok')) return
@@ -7189,6 +7191,126 @@ async function installAgentOnHost(hostId, id, { forLeafId = null } = {}) {
   return leaf
 }
 
+// --- Claude Code and Codex behind on an SSH host (hostAgentUpdates.js) -------
+// The host's check says which version it runs; the latest one is asked of
+// main (the npm registry, kept a few hours). A newer one is told once, with
+// the update as its button. Nothing is updated before you click.
+async function noteHostAgentVersions(st, { force = false, announce = true } = {}) {
+  if (!st || st.error || typeof st.hostId !== 'string' || !st.host) return
+  const hostId = st.hostId
+  const before = hostUpdates.hosts[hostId]
+  // A check that ran out of time says less than the last one: that one stays.
+  if (st.partial && before) return
+  const was = before ? hostInstalledVersion('codex', before.st) : null
+  hostUpdates.hosts[hostId] = { label: st.label || remoteHostLabel(hostId), st }
+  // Another Codex there: its model list is read again (agentModels.js).
+  const is = hostInstalledVersion('codex', st)
+  if (was && is && was !== is) rereadHostModelsSoon(hostId)
+  const ids = HOST_UPDATE_AGENTS.filter((id) => hostInstalledVersion(id, st))
+  const api = window.shellApi.agentUpdates
+  if (!ids.length || !api || !api.latestFor) return
+  const latest = await api.latestFor({ ids, force }).catch(() => null)
+  if (!latest) return
+  for (const id of ids) if (typeof latest[id] === 'string') hostUpdates.latest[id] = latest[id]
+  for (const row of hostUpdateRows()) {
+    if (row.hostId !== hostId || !row.update) continue
+    // Claude Code's native build updates itself (and may follow a slower
+    // channel than npm's latest): its row in Settings, no toast.
+    const plan = remoteUpdatePlan(row.id, st)
+    // Seen in Settings (Check for updates): told.
+    if (hostUpdateTold(hostId, row.id, row.latest) || !announce || (plan && plan.kind === 'native')) continue
+    const vars = { agent: remoteAgentName(row.id), host: row.label, installed: row.installed, latest: row.latest }
+    if (row.plan) {
+      showToast(t('app.hostUpdate.available', '{{agent}} on {{host}} is at {{installed}}: {{latest}} is out.', vars), {
+        kind: 'attention',
+        timeout: 30000,
+        action: { label: t('app.hostUpdate.updateAction', 'Update on the host…'), run: () => updateAgentOnHost(hostId, row.id) }
+      })
+    } else {
+      showToast(t('app.hostUpdate.availableManual', '{{agent}} on {{host}} is at {{installed}}: {{latest}} is out. Update it there the way it was installed.', vars), { kind: 'attention', timeout: 20000 })
+    }
+  }
+}
+// Settings > Agents, Check for updates: the hosts' versions too (the hosts
+// connected now are asked again, the latest versions read again).
+async function checkHostAgentUpdates() {
+  if (hostUpdates.checking) return
+  hostUpdates.checking = true
+  try {
+    // The registry asked once, for every host.
+    const api = window.shellApi.agentUpdates
+    if (api && api.latestFor) await api.latestFor({ ids: HOST_UPDATE_AGENTS, force: true }).catch(() => null)
+    await Promise.all(
+      Object.keys(hostUpdates.hosts).map(async (hostId) => {
+        const st = hostShared(hostId) ? await askHostAgents(hostId, { fresh: true }) : null
+        await noteHostAgentVersions(st || hostUpdates.hosts[hostId].st, { announce: false })
+      })
+    )
+  } finally {
+    hostUpdates.checking = false
+  }
+}
+// Update agent `id` on the host: its exact command shown, then run in a new
+// pane there (its output and questions show, a sudo password too). Nothing
+// runs before you click Update. -> the update's pane, or null.
+const hostUpdatePanes = {} // update pane id -> { hostId, id, from }
+async function updateAgentOnHost(hostId, id) {
+  const st = remoteAgentTools[hostId]
+  const agent = remoteAgentName(id)
+  const host = remoteHostLabel(hostId)
+  const plan = remoteUpdatePlan(id, st)
+  const line = plan ? remoteUpdateLine(plan.command) : null
+  if (!line) {
+    showToast(t('app.hostUpdate.noPlan', 'Tessel does not know how {{agent}} was installed on {{host}}: update it there the way it was installed.', { agent, host }), { timeout: 10000 })
+    return null
+  }
+  const from = hostInstalledVersion(id, st)
+  const to = hostUpdates.latest[id] || ''
+  const details = [{ label: t('app.install.confirmSource', 'Source'), value: plan.source }]
+  if (from && to) details.push({ label: t('app.hostUpdate.versionLabel', 'Version'), value: `${from} → ${to}` }) // i18n-ignore
+  if (plan.sudo) details.push({ label: 'sudo', value: t('app.hostUpdate.sudoNote', '{{agent}} is in a folder of the system there: the host asks for your password, and your account there must be allowed to use sudo.', { agent }) })
+  details.push({ label: t('app.hostUpdate.panesLabel', 'Panes'), value: t('app.hostUpdate.panesNote', 'Panes already running {{agent}} on this host keep their version until you restart them.', { agent }) })
+  const ok = await askConfirm({
+    title: t('app.hostUpdate.title', 'Update {{agent}} on {{host}}?', { agent, host }),
+    text: t('app.hostUpdate.text', 'Tessel opens a terminal on the host and runs this command there:'),
+    code: line,
+    details,
+    confirmLabel: t('app.hostUpdate.confirm', 'Update')
+  })
+  if (ok !== true) return null
+  const ws = workspaces.value.find((w) => w.remote && w.remote.hostId === hostId)
+  const leaf = await openPaneBelow(selectedShell.value, null, ws ? { remoteHostId: hostId, remotePath: ws.remote.path } : { remoteHostId: hostId })
+  if (!leaf) return null
+  hostUpdatePanes[leaf.id] = { hostId, id, from, kind: plan.kind }
+  // Typed while the remote shell starts: the terminal host keeps it for it.
+  window.shellApi.writePty(leaf.id, line + '\r')
+  return leaf
+}
+// The update's pane ended: with 0 (it worked) the host is asked its versions
+// again, and its Codex model list read again a little later.
+async function hostUpdateExit(paneId, exitCode) {
+  const job = hostUpdatePanes[paneId]
+  if (!job) return false
+  delete hostUpdatePanes[paneId]
+  if (exitCode !== 0) return false
+  const st = await askHostAgents(job.hostId, { fresh: true })
+  const now = st ? hostInstalledVersion(job.id, st) : null
+  const vars = { agent: remoteAgentName(job.id), host: remoteHostLabel(job.hostId), version: now || '' }
+  if (now && (!job.from || newerVersion(now, job.from))) {
+    showToast(t('app.hostUpdate.done', '{{agent}} on {{host}} is now at {{version}}. Restart its panes there to use it.', vars), { timeout: 12000 })
+  } else if (!st) {
+    showToast(t('app.hostUpdate.unknown', 'The update of {{agent}} ended. {{host}} did not answer since: its version shows at the next connection.', vars), { timeout: 12000 })
+  } else if (now && job.kind === 'native') {
+    showToast(t('app.hostUpdate.sameNative', '{{agent}} on {{host}} stays at {{version}}: its own updater found nothing newer for it.', vars), { timeout: 12000 })
+  } else if (now) {
+    showToast(t('app.hostUpdate.same', 'The update ended, but {{host}} still runs {{agent}} {{version}}: another copy may come first on its PATH.', vars), { kind: 'attention', timeout: 15000 })
+  }
+  if (job.id === 'codex') rereadHostModelsSoon(job.hostId)
+  return true
+}
+hostUpdateActions.run = (hostId, id) => updateAgentOnHost(hostId, id)
+hostUpdateActions.check = () => checkHostAgentUpdates()
+
 // --- An agent missing on its SSH host: its pane's card ----------------------
 // createLeaf typed nothing (leaf.agentMissing: { agent, name, resume,
 // checking, notFound, installing }); TerminalPane shows the card over the
@@ -7211,6 +7333,7 @@ async function askHostAgents(hostId, { fresh: anew = false, newPane = false, dea
   ])
   clearTimeout(timer)
   if (fresh && !fresh.error) remoteAgentTools[hostId] = fresh
+  if (fresh && !fresh.error) noteHostAgentVersions(fresh)
   return fresh && !fresh.error ? fresh : null
 }
 // Check again: the host asked; there now: the agent starts in this pane (its
@@ -7284,7 +7407,12 @@ function missingAgentShell(leafId) {
 }
 let offMissingAgentExit = null
 onMounted(() => {
-  if (window.shellApi.onExit) offMissingAgentExit = window.shellApi.onExit((e) => e && missingAgentInstallExit(e.id, e.exitCode))
+  if (window.shellApi.onExit)
+    offMissingAgentExit = window.shellApi.onExit((e) => {
+      if (!e) return
+      missingAgentInstallExit(e.id, e.exitCode)
+      hostUpdateExit(e.id, e.exitCode)
+    })
 })
 onBeforeUnmount(() => offMissingAgentExit && offMissingAgentExit())
 onMounted(() => {

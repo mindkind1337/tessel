@@ -12,6 +12,7 @@ import { savedPaneModel } from '../paneLastModel'
 import { HOST_ACCOUNT_AGENTS, validHostAccount, hostAccountChoice, defaultHostAccount } from '../hostAccounts'
 import { needsRemoteAgentCheck, remoteAgentLine, hasClaudeYoloFlag, rootSafeClaudeArgs, hostCodexNoDaemon, remoteCodexNoDaemon, codexNoDaemonRefusalWatcher } from '../remoteAgentLaunch'
 import { remoteInstallLine, remoteInstallPlan } from '../remoteAgentInstalls'
+import { hostUpdates, hostUpdateActions, hostUpdateRows, hostUpdateTold, hostInstalledVersion, remoteUpdatePlan, remoteUpdateLine, newerVersion, HOST_UPDATE_AGENTS } from '../hostAgentUpdates'
 import { NVM_INSTALL_URL } from '../shellChain'
 import { remoteAgentFound } from '../projectLauncher'
 
@@ -119,6 +120,16 @@ function load({ shared = true, status = null, tree = null } = {}) {
     remoteAgentFound,
     remoteInstallLine,
     remoteInstallPlan,
+    hostUpdates,
+    hostUpdateActions,
+    hostUpdateRows,
+    hostUpdateTold,
+    hostInstalledVersion,
+    remoteUpdatePlan,
+    remoteUpdateLine,
+    newerVersion,
+    HOST_UPDATE_AGENTS,
+    rereadHostModelsSoon: vi.fn(),
     hasClaudeYoloFlag,
     rootSafeClaudeArgs,
     hostCodexNoDaemon,
@@ -138,7 +149,7 @@ function load({ shared = true, status = null, tree = null } = {}) {
       slice('async function createLeaf(shellId, agent = null', 'function replaceNode(') +
       slice('const connectingLeaves = new Set()', '// Replace a pane with a fresh process') +
       slice('const REMOTE_CHECK_MS =', 'let offMissingAgentExit = null') +
-      '\nthis.api = { serializeNode, deserializeNode, createLeaf, connectLeaf, remoteAgentCommand, installMissingAgent, recheckMissingAgent, missingAgentInstallExit, missingAgentShell, missingAgentInstalls, missingAgentInstallable }',
+      '\nthis.api = { serializeNode, deserializeNode, createLeaf, connectLeaf, remoteAgentCommand, installMissingAgent, recheckMissingAgent, missingAgentInstallExit, missingAgentShell, missingAgentInstalls, missingAgentInstallable, noteHostAgentVersions, checkHostAgentUpdates, updateAgentOnHost, hostUpdateExit }',
     ctx
   )
   return { api: ctx.api, ctx, ws, shellApi, states }
@@ -152,6 +163,110 @@ async function missingPane(env) {
   env.ws.tree = leaf
   return leaf
 }
+
+// Codex behind on its host: told once, updated there only after the confirm.
+describe('an agent behind on its SSH host', () => {
+  const old = (version = '0.160.1') => ({
+    hostId: HOST,
+    label: 'Box',
+    codex: '/usr/bin/codex',
+    host: { npm: '/usr/bin/npm', codexVersion: version, installs: { codex: { real: '/usr/lib/node_modules/@openai/codex/bin/codex.js', writable: true, npm: true } } }
+  })
+  function behind(status = old()) {
+    for (const k of Object.keys(hostUpdates.hosts)) delete hostUpdates.hosts[k]
+    for (const k of Object.keys(hostUpdates.latest)) delete hostUpdates.latest[k]
+    const env = load({ status })
+    env.shellApi.agentUpdates = { latestFor: vi.fn(async () => ({ codex: '0.172.0' })) }
+    env.ctx.remoteAgentTools[HOST] = status
+    return env
+  }
+
+  it('the host\'s check: its version kept, the latest asked, a newer one told with the update as its button', async () => {
+    const env = behind()
+    await env.api.noteHostAgentVersions(old())
+    expect(env.shellApi.agentUpdates.latestFor).toHaveBeenCalledWith({ ids: ['codex'], force: false })
+    expect(hostUpdateRows()).toEqual([{ hostId: HOST, label: 'Box', id: 'codex', installed: '0.160.1', latest: '0.172.0', update: true, plan: true }])
+    expect(env.ctx.showToast).toHaveBeenCalledTimes(1)
+    const [text, opts] = env.ctx.showToast.mock.calls[0]
+    expect(text).toBe('Codex CLI on Box is at 0.160.1: 0.172.0 is out.')
+    expect(opts.action.label).toBe('Update on the host…')
+    // Nothing ran on the host.
+    expect(env.shellApi.writePty).not.toHaveBeenCalled()
+    expect(env.ctx.askConfirm).not.toHaveBeenCalled()
+  })
+
+  it('a check that ran out of time keeps what the last one said; Claude Code\'s native build behind: its row, no toast; seen in Settings: not told again', async () => {
+    const env = behind()
+    await env.api.noteHostAgentVersions(old(), { announce: false })
+    await env.api.noteHostAgentVersions({ hostId: HOST, partial: true, codex: '/usr/bin/codex', host: { installs: {} } })
+    expect(hostUpdateRows()).toHaveLength(1)
+    expect(env.ctx.showToast).not.toHaveBeenCalled()
+    const native = { hostId: HOST, label: 'Box', claude: '/home/u/.local/bin/claude', host: { claudeVersion: '2.1.3', installs: { claude: { real: '/home/u/.local/share/claude/versions/2.1.3', writable: null, npm: null } } } }
+    env.shellApi.agentUpdates.latestFor.mockResolvedValue({ claude: '2.2.0' })
+    await env.api.noteHostAgentVersions(native)
+    expect(hostUpdateRows()).toEqual([{ hostId: HOST, label: 'Box', id: 'claude', installed: '2.1.3', latest: '2.2.0', update: true, plan: true }])
+    expect(env.ctx.showToast).not.toHaveBeenCalled()
+  })
+
+  it('up to date, or a check that failed: nothing told', async () => {
+    const env = behind(old('0.172.0'))
+    await env.api.noteHostAgentVersions(old('0.172.0'))
+    await env.api.noteHostAgentVersions({ hostId: HOST, error: 'failed' })
+    env.shellApi.agentUpdates.latestFor.mockRejectedValueOnce(new Error('offline'))
+    await env.api.noteHostAgentVersions(old())
+    expect(env.ctx.showToast).not.toHaveBeenCalled()
+  })
+
+  it('Update: the exact command asked first, then typed in a pane on the host; cancelled: nothing', async () => {
+    const env = behind()
+    await env.api.noteHostAgentVersions(old())
+    env.ctx.askConfirm.mockResolvedValueOnce(false)
+    expect(await env.api.updateAgentOnHost(HOST, 'codex')).toBe(null)
+    expect(env.ctx.openPaneBelow).not.toHaveBeenCalled()
+    expect(env.shellApi.writePty).not.toHaveBeenCalled()
+    const pane = await env.api.updateAgentOnHost(HOST, 'codex')
+    expect(pane).toEqual({ id: 'pane-below' })
+    const command = `env PATH='/usr/bin':"$PATH" npm install -g --prefix '/usr' @openai/codex@latest && exit`
+    expect(env.ctx.askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Update Codex CLI on Box?', code: command, confirmLabel: 'Update' }))
+    expect(env.ctx.askConfirm.mock.calls[1][0].details).toContainEqual({ label: 'Version', value: '0.160.1 → 0.172.0' })
+    expect(env.shellApi.writePty).toHaveBeenCalledWith('pane-below', command + '\r')
+  })
+
+  it('an install Tessel does not recognise: said, nothing asked, nothing typed', async () => {
+    const st = { ...old(), host: { ...old().host, installs: { codex: { real: '/opt/x/codex', writable: null, npm: null } } } }
+    const env = behind(st)
+    expect(await env.api.updateAgentOnHost(HOST, 'codex')).toBe(null)
+    expect(env.ctx.showToast.mock.calls[0][0]).toContain('does not know how Codex CLI was installed on Box')
+    expect(env.ctx.askConfirm).not.toHaveBeenCalled()
+    expect(env.shellApi.writePty).not.toHaveBeenCalled()
+  })
+
+  it('the update\'s pane ended with 0: the host asked again, its new version said, its model list read again; failed: nothing', async () => {
+    const env = behind()
+    await env.api.updateAgentOnHost(HOST, 'codex')
+    env.ctx.showToast.mockClear()
+    env.shellApi.remoteAgents.check.mockResolvedValue(old('0.172.0'))
+    expect(await env.api.hostUpdateExit('pane-below', 0)).toBe(true)
+    expect(env.shellApi.remoteAgents.check).toHaveBeenLastCalledWith(HOST, { fresh: true })
+    expect(env.ctx.showToast.mock.calls.map((c) => c[0])).toContain('Codex CLI on Box is now at 0.172.0. Restart its panes there to use it.')
+    expect(env.ctx.rereadHostModelsSoon).toHaveBeenCalledWith(HOST)
+    // Only once, and only its own pane.
+    expect(await env.api.hostUpdateExit('pane-below', 0)).toBe(false)
+    await env.api.updateAgentOnHost(HOST, 'codex')
+    const checks = env.shellApi.remoteAgents.check.mock.calls.length
+    expect(await env.api.hostUpdateExit('pane-below', 1)).toBe(false)
+    expect(env.shellApi.remoteAgents.check.mock.calls.length).toBe(checks)
+  })
+
+  it('the update ended but the host still runs the old one: said (another copy first on its PATH)', async () => {
+    const env = behind()
+    await env.api.updateAgentOnHost(HOST, 'codex')
+    env.ctx.showToast.mockClear()
+    env.shellApi.remoteAgents.check.mockResolvedValue(old())
+    await env.api.hostUpdateExit('pane-below', 0)
+    expect(env.ctx.showToast.mock.calls.map((c) => c[0])).toContain('The update ended, but Box still runs Codex CLI 0.160.1: another copy may come first on its PATH.')
+  })
+})
 
 describe('an agent missing on its SSH host', () => {
   it('the pane stays (name, number, team, conversation) with its card; nothing is typed', async () => {

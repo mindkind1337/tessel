@@ -94,6 +94,25 @@ export function withoutMissingModel(values, models) {
   delete rest.model
   return rest
 }
+// The host's agent was updated: its lists are read again a little later, a
+// few times (its CLI fetches its new catalog when it next starts).
+const rereading = new Set() // hosts whose lists are already asked again
+export function rereadHostModelsSoon(hostId, delays = [30_000, 120_000, 300_000], timers = globalThis) {
+  if (!hostId || rereading.has(hostId)) return
+  rereading.add(hostId)
+  const last = Math.max(...delays)
+  for (const ms of delays) {
+    timers.setTimeout(() => {
+      if (ms === last) rereading.delete(hostId)
+      for (const key of [...hostAsked.keys()]) {
+        const [host, agent, account] = key.split('|')
+        if (host !== hostId) continue
+        hostAsked.delete(key)
+        refreshHostModels(host, agent, account || null)
+      }
+    }, ms)
+  }
+}
 const builtHost = new Map() // key -> { at, models }
 // The catalog rows of an agent on a host, or null: not known (this computer's then).
 export function hostModelsFor(hostId, agent, account = null) {

@@ -1037,6 +1037,23 @@
       "restartFailed": "Tessel n'a pas pu lancer la nouvelle : fermez-la et lancez npm run dev vous-même.",
       "restarting": "Redémarrage…",
       "restartNow": "Redémarrer maintenant"
+    },
+    "hostUpdate": {
+      "available": "{{agent}} sur {{host}} est en {{installed}} : la {{latest}} est sortie.",
+      "updateAction": "Mettre à jour sur le serveur…",
+      "availableManual": "{{agent}} sur {{host}} est en {{installed}} : la {{latest}} est sortie. Mettez-le à jour là-bas comme il a été installé.",
+      "noPlan": "Tessel ne sait pas comment {{agent}} a été installé sur {{host}} : mettez-le à jour là-bas comme il a été installé.",
+      "versionLabel": "Version",
+      "sudoNote": "{{agent}} est dans un dossier du système là-bas : le serveur demande votre mot de passe, et votre compte doit pouvoir utiliser sudo.",
+      "panesLabel": "Panneaux",
+      "panesNote": "Les panneaux qui exécutent déjà {{agent}} sur ce serveur gardent leur version jusqu'à leur redémarrage.",
+      "title": "Mettre à jour {{agent}} sur {{host}} ?",
+      "text": "Tessel ouvre un terminal sur le serveur et y lance cette commande :",
+      "confirm": "Mettre à jour",
+      "done": "{{agent}} sur {{host}} est maintenant en {{version}}. Redémarrez ses panneaux là-bas pour l'utiliser.",
+      "same": "La mise à jour est terminée, mais {{host}} exécute encore {{agent}} {{version}} : une autre copie passe peut-être avant dans son PATH.",
+      "unknown": "La mise à jour de {{agent}} est terminée. {{host}} n'a pas répondu depuis : sa version s'affichera à la prochaine connexion.",
+      "sameNative": "{{agent}} sur {{host}} reste en {{version}} : son propre programme de mise à jour n'a rien trouvé de plus récent."
     }
   },
   "links": {

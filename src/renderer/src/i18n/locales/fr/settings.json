@@ -374,7 +374,12 @@
       "relayAsk": "Demander avant que deux agents s'écrivent",
       "relayAskShort": "Demandé une fois pour chaque paire d'agents, jusqu'au redémarrage de Tessel. Désactivé : n'importe quel agent peut écrire à n'importe quel autre, y compris d'un serveur vers cet ordinateur",
       "relayMax": "Messages par heure entre deux agents",
-      "relayMaxShort": "Au-delà, ils sont refusés : deux agents qui se répondent sans fin dépenseraient votre quota"
+      "relayMaxShort": "Au-delà, ils sont refusés : deux agents qui se répondent sans fin dépenseraient votre quota",
+      "hostUpdate": "Mettre à jour sur {{host}}…",
+      "hostsTitle": "Sur vos serveurs SSH",
+      "hostsHint": "Les serveurs connectés depuis le démarrage de Tessel. Une mise à jour s'exécute dans un terminal sur le serveur, après votre accord sur sa commande.",
+      "hostUpToDate": "À jour",
+      "hostManual": "Installé autrement : mettez-le à jour sur le serveur"
     },
     "orchestration": {
       "checkAgain": "Revérifier",

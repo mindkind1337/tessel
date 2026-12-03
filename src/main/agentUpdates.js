@@ -396,6 +396,18 @@ export function createAgentUpdates({
   }
 
   return {
+    // The latest published version of these agents' packages (the ones on
+    // an SSH host, which may not be on this computer): { id: version | null }.
+    async latestFor(ids, { force = false } = {}) {
+      const list = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(NPM_PACKAGES, id)))].slice(0, 8)
+      const out = {}
+      await mapLimit(list, 4, async (id) => {
+        const r = await latestOf(NPM_PACKAGES[id], force)
+        out[id] = r && typeof r.version === 'string' ? r.version : null
+      })
+      if (list.length) saveCache()
+      return out
+    },
     // The last result (null before the first check).
     status: () => last,
     // One check at a time; force: ask the registry again (else cached).

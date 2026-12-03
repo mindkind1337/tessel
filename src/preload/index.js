@@ -132,6 +132,7 @@ const api = {
   agentUpdates: {
     status: () => ipcRenderer.invoke('agentUpdates:status'),
     check: (q) => ipcRenderer.invoke('agentUpdates:check', q),
+    latestFor: (q) => ipcRenderer.invoke('agentUpdates:latestFor', q),
     onChanged: (cb) => {
       const handler = (_e, r) => cb(r)
       ipcRenderer.on('agentUpdates:changed', handler)

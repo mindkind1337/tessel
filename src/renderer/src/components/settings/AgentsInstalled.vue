@@ -27,6 +27,7 @@ import { modelsFor } from '../../agentModels'
 import { sessionChoiceLabel } from '../../sessionOptionLabels'
 import { agentRulesReason, agentRulesStatus } from '../../agentStateRules'
 import { useSettingsShell } from './settingsShell'
+import { hostUpdates, hostUpdateActions, hostUpdateRows } from '../../hostAgentUpdates'
 
 const props = defineProps({
   // Built-in and your own agents, with `available` (found on the PATH).
@@ -145,9 +146,22 @@ function rowDesc(a) {
 
 // --- Versions and updates ---------------------------------------------------
 const checkingAgentUpdates = ref(false)
+// Claude Code and Codex on the SSH hosts connected since Tessel started:
+// the version each host runs, the latest one, and its update there.
+const hostRows = computed(() =>
+  hostUpdateRows(hostUpdates).map((r) => ({
+    ...r,
+    key: `${r.hostId}|${r.id}`, // i18n-ignore
+    name: (props.agents.find((a) => a.id === r.id) || {}).name || r.id,
+    versions: r.update ? `${r.installed} → ${r.latest}` : r.installed, // i18n-ignore
+    updateLabel: t('settings.agents.hostUpdate', 'Update on {{host}}…', { host: r.label })
+  }))
+)
+const runHostUpdate = (r) => hostUpdateActions.run && hostUpdateActions.run(r.hostId, r.id)
 async function checkAgentUpdates() {
   checkingAgentUpdates.value = true
   try {
+    if (hostUpdateActions.check) hostUpdateActions.check()
     await new Promise((resolve) => emit('check-agent-updates', resolve))
   } finally {
     checkingAgentUpdates.value = false
@@ -552,6 +566,26 @@ async function openAgentRules() {
         {{ t('settings.agents.noneInstalled', 'No agent found on this computer yet. Install one below, then Detect again.') }}
       </div>
 
+      <!-- Claude Code and Codex on your SSH hosts: their version there. -->
+      <div v-if="hostRows.length" class="agents-hosts" data-test="agent-host-updates">
+        <div class="agents-hosts-title">
+          {{ t('settings.agents.hostsTitle', 'On your SSH hosts') }}
+          <span class="set-hint">{{ t('settings.agents.hostsHint', 'The hosts connected since Tessel started. An update runs in a terminal on the host, after you confirm its command.') }}</span>
+        </div>
+        <ul class="agents-hosts-list">
+          <li v-for="r in hostRows" :key="r.key" class="agents-hosts-row" :data-host-agent="r.key">
+            <BrandIcon class="agents-hosts-icon" :kind="r.id" :label="r.name" :size="16" />
+            <span class="agents-hosts-name">{{ r.name }}</span>
+            <span class="agents-hosts-host" :title="r.label">{{ r.label }}</span>
+            <span class="tag tag-scope">{{ r.versions }}</span>
+            <span v-if="r.update" class="tag tag-update">{{ t('settings.agents.updateBadge', 'Update available') }}</span>
+            <span v-else-if="r.latest" class="set-hint">{{ t('settings.agents.hostUpToDate', 'Up to date') }}</span>
+            <button v-if="r.update && r.plan" type="button" class="exit-btn small primary agents-hosts-act" data-test="host-agent-update" @click="runHostUpdate(r)">{{ r.updateLabel }}</button>
+            <span v-else-if="r.update" class="set-hint agents-hosts-act">{{ t('settings.agents.hostManual', 'Installed another way: update it on the host') }}</span>
+          </li>
+        </ul>
+      </div>
+
       <!-- The agents not on this computer: folded, Install on each. -->
       <div v-if="missing.length" id="set-agents-missing" class="agents-missing">
         <button
@@ -657,6 +691,53 @@ async function openAgentRules() {
 </template>
 
 <style scoped>
+/* Claude Code and Codex on the SSH hosts: one line each. */
+.agents-hosts {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.agents-hosts-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+.agents-hosts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agents-hosts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 32px;
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+.agents-hosts-icon {
+  flex: none;
+}
+.agents-hosts-name {
+  color: var(--text-strong);
+}
+.agents-hosts-host {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--text-dim, var(--text));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-hosts-act {
+  margin-left: auto;
+}
 /* The updates toolbar: the summary and its buttons on one line while they
    fit, the automatic updates under them. */
 .agents-toolbar {

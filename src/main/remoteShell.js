@@ -1011,6 +1011,15 @@ __t_which() {
   set +f
   [ -n "$__w" ]
 }
+__t_real() {
+  __rr=$(readlink -f "$1" 2>/dev/null) || __rr=
+  case $__rr in /*) printf '%s\\n' "$__rr"; return 0 ;; esac
+  __rl=$(readlink "$1" 2>/dev/null) || __rl=
+  [ -n "$__rl" ] || { printf '%s\\n' "$1"; return 0; }
+  case $__rl in /*) ;; *) __rl="\${1%/*}/$__rl" ;; esac
+  __rd=$(cd "\${__rl%/*}" 2>/dev/null && pwd -P) || __rd=
+  if [ -n "$__rd" ]; then printf '%s/%s\\n' "$__rd" "\${__rl##*/}"; else printf '%s\\n' "$1"; fi
+}
 __t_agents() {
   __part=
   __lp=$(__t_loginpath | sed -n 's/^.*@@TPATH@@\\(.*\\)@@TEND@@.*$/\\1/p' | tail -n 1) || __lp=
@@ -1033,7 +1042,7 @@ __t_agents() {
   for __a in "$@"; do
     case $__a in codex.known.*.nd[01]) __ckv=\${__a#codex.known.}; __ckn=\${__ckv##*.nd}; __ckv=\${__ckv%.nd*} ;; esac
   done
-  __cx=
+  __cx=; __cl=
   for __a in "$@"; do
     case $__a in ''|[-.]*|*[!0-9A-Za-z._+-]*|codex.known.*) continue ;; esac
     if __t_which "$__a"; then __p=$__w
@@ -1041,6 +1050,7 @@ __t_agents() {
     else __p=-; fi
     printf '%s %s\\n' "$__a" "$__p"
     [ "$__a" = codex ] && [ "$__p" != - ] && __cx=$__p
+    [ "$__a" = claude ] && [ "$__p" != - ] && __cl=$__p
   done
   # The Codex found: its version, and whether its --help has --no-daemon
   # (Codex 0.156+), 2 s each at most; out of time: "@partial codex" (not
@@ -1065,6 +1075,36 @@ __t_agents() {
       fi
     fi
   fi
+  # How Claude Code and Codex are installed here (their update on the host,
+  # hostAgentUpdates.js): the file their command really is; for an npm
+  # package, whether its folder is the user's (1/0) and whether that prefix
+  # has an npm of its own (1/0); "-" else. Claude Code's version from its
+  # files (it is never run): its native build's name, else its package.json.
+  for __a in claude codex; do
+    case $__a in claude) __p=$__cl; __k='@anthropic-ai/claude-code' ;; *) __p=$__cx; __k='@openai/codex' ;; esac
+    [ -n "$__p" ] || continue
+    __r=$(__t_real "$__p") || __r=
+    case $__r in /*) ;; *) continue ;; esac
+    __iw=-; __in=-; __pd=
+    case $__r in
+      */lib/node_modules/"$__k"/*)
+        __ip=\${__r%%/lib/node_modules/"$__k"/*}
+        __pd="$__ip/lib/node_modules/$__k"
+        __iw=0; [ -w "$__ip/lib/node_modules" ] && [ -w "\${__pd%/*}" ] && [ -w "$__pd" ] && { [ ! -d "$__ip/bin" ] || [ -w "$__ip/bin" ]; } && __iw=1
+        __in=0; [ -f "$__ip/bin/npm" ] && [ -x "$__ip/bin/npm" ] && __in=1 ;;
+    esac
+    printf '@inst %s %s %s %s\\n' "$__a" "$__iw" "$__in" "$__r"
+    if [ "$__a" = claude ]; then
+      __v=
+      if [ -n "$__pd" ]; then
+        [ -f "$__pd/package.json" ] && __v=$(sed -n 's/^.*"version"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*$/\\1/p' "$__pd/package.json" 2>/dev/null | head -n 1)
+      else
+        case \${__r%/*} in */versions) __v=\${__r##*/} ;; esac
+      fi
+      case $__v in [0-9]*.[0-9]*) case $__v in *[!0-9A-Za-z.+-]*) __v= ;; esac ;; *) __v= ;; esac
+      [ -z "$__v" ] || printf '@claudev %s\\n' "$__v"
+    fi
+  done
   __p=$(for __c in "$HOME"/.vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude; do [ -f "$__c" ] && [ -x "$__c" ] && printf '%s\\n' "$__c"; done | awk '{ v = $0; sub(/.*\\/anthropic\\.claude-code-/, "", v); sub(/\\/.*/, "", v); n = split(v, a, /[.-]/); k = ""; for (i = 1; i <= 4; i++) k = k sprintf("%09d", (i <= n && a[i] ~ /^[0-9]+$/) ? a[i] : 0); if (p == "" || k > b) { b = k; p = $0 } } END { print p }')
   [ -n "$__p" ] || __p=-
   printf 'vscode-claude %s\\n' "$__p"

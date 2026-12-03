@@ -47,7 +47,9 @@ describe('parseAgentTools', () => {
       wget: null,
       os: 'Linux',
       codexVersion: null,
-      codexNoDaemon: null
+      codexNoDaemon: null,
+      claudeVersion: null,
+      installs: {}
     })
     expect(r.uid).toBe(1001)
     // Nothing said, or something odd: not known.
@@ -60,6 +62,29 @@ describe('parseAgentTools', () => {
   it('a probe that ran out of time (login shell, npm): partial', () => {
     expect(parseAgentTools('agy -\n@partial login npm\n').partial).toBe(true)
     expect(parseAgentTools('agy -\n').partial).toBe(false)
+  })
+})
+
+describe('how Claude Code and Codex are installed there', () => {
+  it('the real file, whether its npm folder is yours and has its own npm, Claude Code\'s version; anything odd left out', () => {
+    const r = parseAgentTools(
+      [
+        'claude /home/u/.local/bin/claude',
+        '@inst claude - - /home/u/.local/share/claude/versions/2.1.3',
+        '@inst claude 1 1 /other',
+        '@inst codex 0 1 /usr/lib/node_modules/@openai/codex/bin/codex.js',
+        '@inst gemini 1 1 /x',
+        '@inst codex 2 1 /y',
+        '@claudev 2.1.3',
+        '@claudev 3.0.0'
+      ].join('\n')
+    )
+    expect(r.host.installs).toEqual({
+      claude: { real: '/home/u/.local/share/claude/versions/2.1.3', writable: null, npm: null },
+      codex: { real: '/usr/lib/node_modules/@openai/codex/bin/codex.js', writable: false, npm: true }
+    })
+    expect(r.host.claudeVersion).toBe('2.1.3')
+    expect(parseAgentTools('@inst codex 1 1 relative/path\n@claudev $(id)').host).toMatchObject({ installs: {}, claudeVersion: null })
   })
 })
 
@@ -451,6 +476,37 @@ describe.skipIf(!gitSh())('__t_agents on a POSIX sh (fake ssh)', () => {
     expect(out).toMatch(/^@partial npm$/m)
     expect(parseAgentTools(out)).toMatchObject({ partial: true, bins: { agy: `${home}/.local/bin/agy` }, host: { npm: `${home}/.local/bin/npm`, npmPrefix: null } })
     expect(Date.now() - t0).toBeLessThan(25000)
+  }, 60000)
+
+  it('how Claude Code and Codex are installed: the real file, an npm package\'s folder (yours or not, its own npm), Claude Code\'s version from its files', async () => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'tessel-agents-'))
+    const home = posixPath(dir)
+    const cx = join(dir, 'pfx', 'lib', 'node_modules', '@openai', 'codex', 'bin')
+    const cl = join(dir, 'pfx', 'lib', 'node_modules', '@anthropic-ai', 'claude-code', 'bin')
+    script(join(cx, 'codex'), 'case "$1" in --version) echo "codex-cli 0.160.1" ;; --help) echo "Usage: codex" ;; esac')
+    // Never run: a claude that would say another version if it were.
+    script(join(cl, 'claude'), 'echo "9.9.9 (Claude Code)"; touch "$HOME/claude-ran"')
+    fs.writeFileSync(join(cl, '..', 'package.json'), '{"name":"@anthropic-ai/claude-code","version":"2.1.3","bin":{"claude":"cli.js"}}')
+    tool(join(dir, 'pfx', 'bin', 'npm'))
+    const path = `${home}/pfx/lib/node_modules/@openai/codex/bin:${home}/pfx/lib/node_modules/@anthropic-ai/claude-code/bin:/usr/bin:/bin`
+    const out = await agentsIn(dir, { PATH: path }, ['claude', 'codex'])
+    const r = parseAgentTools(out)
+    expect(r.host.codexVersion).toBe('0.160.1')
+    expect(r.host.claudeVersion).toBe('2.1.3')
+    expect(r.host.installs).toEqual({
+      claude: { real: `${home}/pfx/lib/node_modules/@anthropic-ai/claude-code/bin/claude`, writable: true, npm: true },
+      codex: { real: `${home}/pfx/lib/node_modules/@openai/codex/bin/codex`, writable: true, npm: true }
+    })
+    expect(fs.existsSync(join(dir, 'claude-ran'))).toBe(false)
+  }, 60000)
+
+  it('an install that is not an npm package: its real file, nothing about npm, no version for Claude Code', async () => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'tessel-agents-'))
+    const home = posixPath(dir)
+    tool(join(dir, '.local', 'bin', 'claude'))
+    const r = parseAgentTools(await agentsIn(dir, {}, ['claude', 'codex']))
+    expect(r.host.installs).toEqual({ claude: { real: `${home}/.local/bin/claude`, writable: null, npm: null } })
+    expect(r.host.claudeVersion).toBe(null)
   }, 60000)
 
   it('finds ~/.local/bin, ~/.nvm and the newest executable VS Code extension binary', async () => {
