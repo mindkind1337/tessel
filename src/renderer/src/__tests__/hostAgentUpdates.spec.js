@@ -116,6 +116,37 @@ describe('the rows of Settings', () => {
     ])
   })
 
+  it('Codex from its own installer: its own update, by the command the host runs; another build: none', () => {
+    const st = (real) => ({ codex: '/home/u/.local/bin/codex', host: { codexVersion: '0.164.0', installs: { codex: { real, writable: null, npm: null } } } })
+    const plan = { command: "'/home/u/.local/bin/codex' update", source: 'https://github.com/openai/codex', sudo: false, kind: 'standalone' }
+    expect(remoteUpdatePlan('codex', st('/home/u/.codex/packages/standalone/releases/0.164.0-x86_64-unknown-linux-musl/bin/codex'))).toEqual(plan)
+    // A host without readlink -f: one link followed.
+    expect(remoteUpdatePlan('codex', st('/home/u/.codex/packages/standalone/current/bin/codex'))).toEqual(plan)
+    expect(remoteUpdateLine(plan.command)).toBe("'/home/u/.local/bin/codex' update && exit")
+    // An older release: codex at the top of its folder.
+    expect(remoteUpdatePlan('codex', st('/home/u/.codex/packages/standalone/releases/0.130.0-x86_64-unknown-linux-musl/codex'))).toEqual(plan)
+    expect(remoteUpdatePlan('codex', st('/opt/codex/bin/codex'))).toBe(null)
+    expect(remoteUpdatePlan('codex', st('/home/u/.codex/packages/standalone/releases/x/bin/other'))).toBe(null)
+    // Claude Code is never updated with Codex's command.
+    expect(remoteUpdatePlan('claude', { claude: '/home/u/.local/bin/claude', host: { installs: { claude: { real: '/home/u/.codex/packages/standalone/current/bin/codex', writable: null, npm: null } } } })).toBe(null)
+    // A command path that would not type as it shows: none.
+    expect(remoteUpdatePlan('codex', { ...st('/home/u/.codex/packages/standalone/current/bin/codex'), codex: "/home/u/it's/codex" })).toBe(null)
+  })
+
+  it('still behind a day later: told again, once that day', () => {
+    const kept = {}
+    const storage = { getItem: (k) => kept[k] || null, setItem: (k, v) => (kept[k] = v) }
+    const day = 24 * 60 * 60 * 1000
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 10 * day + 5)).toBe(false)
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 10 * day + day - 1)).toBe(true)
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 11 * day + 5)).toBe(false)
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 11 * day + 9)).toBe(true)
+    // A value kept by an earlier Tessel (the version alone): told again once.
+    kept['tessel.hostAgentUpdatesTold'] = JSON.stringify({ 'ssh-a|codex': '0.174.0' })
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 12 * day)).toBe(false)
+    expect(hostUpdateTold('ssh-a', 'codex', '0.174.0', storage, 12 * day + 1)).toBe(true)
+  })
+
   it('a new version on a host is told once, kept; the next version is told again', () => {
     const kept = new Map()
     const storage = { getItem: (k) => kept.get(k) || null, setItem: (k, v) => kept.set(k, v) }

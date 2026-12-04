@@ -7300,7 +7300,7 @@ async function hostUpdateExit(paneId, exitCode) {
     showToast(t('app.hostUpdate.done', '{{agent}} on {{host}} is now at {{version}}. Restart its panes there to use it.', vars), { timeout: 12000 })
   } else if (!st) {
     showToast(t('app.hostUpdate.unknown', 'The update of {{agent}} ended. {{host}} did not answer since: its version shows at the next connection.', vars), { timeout: 12000 })
-  } else if (now && job.kind === 'native') {
+  } else if (now && (job.kind === 'native' || job.kind === 'standalone')) {
     showToast(t('app.hostUpdate.sameNative', '{{agent}} on {{host}} stays at {{version}}: its own updater found nothing newer for it.', vars), { timeout: 12000 })
   } else if (now) {
     showToast(t('app.hostUpdate.same', 'The update ended, but {{host}} still runs {{agent}} {{version}}: another copy may come first on its PATH.', vars), { kind: 'attention', timeout: 15000 })

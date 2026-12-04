@@ -11,8 +11,10 @@
 //   of ~/.npmrc, or another npm first on the terminal's PATH, would install
 //   a second copy elsewhere); that prefix's own npm when it has one, else
 //   the host's, its folder first on PATH; sudo only when the package's
-//   folder is not yours. Claude Code's native build: its own `claude update`. Anything
-//   else (a system package, a build of your own): no command, it says so.
+//   folder is not yours. Claude Code's native build: its own `claude update`.
+//   Codex put there by its own installer (~/.codex/packages/standalone):
+//   its own `codex update`. Anything else (a system package, a build of your
+//   own): no command, it says so.
 // - Nothing runs by itself: the command is shown, and runs in a terminal on
 //   the host once you click Update (App.vue updateAgentOnHost).
 // Pure functions and the window's state: __tests__/hostAgentUpdates.spec.js.
@@ -21,6 +23,11 @@ import { reactive } from 'vue'
 export const HOST_UPDATE_PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' }
 export const HOST_UPDATE_AGENTS = Object.keys(HOST_UPDATE_PACKAGES)
 const NATIVE_SOURCE = 'https://code.claude.com/docs/en/setup'
+const CODEX_SOURCE = 'https://github.com/openai/codex'
+// Codex's own installer: ~/.local/bin/codex -> <its folder>/packages/
+// standalone/current/bin/codex -> …/releases/<version>-<target>/bin/codex
+// (older releases: codex at the top of the release's folder).
+const CODEX_STANDALONE = /\/packages\/standalone\/(?:current|releases\/[^/]+)\/(?:bin\/)?codex$/
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const VERSION = /^v?(\d{1,6})\.(\d{1,6})(?:\.(\d{1,9}))?/
@@ -56,7 +63,7 @@ const POSIX_PATH = /^\/[^'!\\\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202
 const npmWord = (dir, sudo) => `${sudo ? 'sudo ' : ''}env PATH='${dir}':"$PATH" npm` // i18n-ignore
 
 // How agent `id` updates on the host of status `st`.
-// -> { command, source, sudo, kind: 'npm' | 'native' } | null (not an install
+// -> { command, source, sudo, kind: 'npm' | 'native' | 'standalone' } | null (not an install
 // Tessel knows how to update)
 export function remoteUpdatePlan(id, st) {
   if (!own(HOST_UPDATE_PACKAGES, id) || !st || typeof st[id] !== 'string') return null
@@ -80,6 +87,10 @@ export function remoteUpdatePlan(id, st) {
   // Claude Code's native build (~/.local/bin/claude -> …/versions/<version>).
   if (id === 'claude' && /\/versions\/\d+\.\d+\.\d+[^/]*$/.test(inst.real) && POSIX_PATH.test(st.claude)) {
     return { command: `'${st.claude}' update`, source: NATIVE_SOURCE, sudo: false, kind: 'native' } // i18n-ignore
+  }
+  // Codex from its own installer: it updates itself, in your own folders.
+  if (id === 'codex' && CODEX_STANDALONE.test(inst.real) && POSIX_PATH.test(st.codex)) {
+    return { command: `'${st.codex}' update`, source: CODEX_SOURCE, sudo: false, kind: 'standalone' } // i18n-ignore
   }
   return null
 }
@@ -113,9 +124,13 @@ export function hostUpdateRows(state = hostUpdates) {
   return rows.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
 }
 
-// A new version of an agent on a host is told once (kept across restarts).
+// A new version of an agent on a host is told once a day while the host is
+// behind (kept across restarts): a toast that came while you looked away is
+// not the only one.
 const TOLD_KEY = 'tessel.hostAgentUpdatesTold'
-export function hostUpdateTold(hostId, id, latest, storage = typeof localStorage === 'undefined' ? null : localStorage) {
+export const TOLD_AGAIN_MS = 24 * 60 * 60 * 1000
+export function hostUpdateTold(hostId, id, version, storage = typeof localStorage === 'undefined' ? null : localStorage, now = Date.now()) {
+  const latest = `${version}@${Math.floor(now / TOLD_AGAIN_MS)}` // i18n-ignore
   const key = `${hostId}|${id}` // i18n-ignore
   let told = {}
   try {
@@ -124,10 +139,13 @@ export function hostUpdateTold(hostId, id, latest, storage = typeof localStorage
   } catch {
     /* none kept */
   }
-  if (told[key] === latest) return true
+  // Kept as "<version>@<when>": the same version, less than a day ago.
+  const was = typeof told[key] === 'string' ? told[key].split('@') : []
+  const at = Number(was[1])
+  if (was[0] === version && Number.isFinite(at) && now >= at && now - at < TOLD_AGAIN_MS) return true
   const keys = Object.keys(told)
   if (keys.length > 200) for (const k of keys.slice(0, 100)) delete told[k]
-  told[key] = latest
+  told[key] = `${version}@${now}` // i18n-ignore
   try {
     if (storage) storage.setItem(TOLD_KEY, JSON.stringify(told))
   } catch {
