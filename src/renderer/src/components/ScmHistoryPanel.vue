@@ -339,7 +339,8 @@ const historyHeight = moduleRef(256)
         <RefreshCw :size="12" class="sc-spin" />
         <span>{{ t('changes.history.loading', 'Loading graph...') }}</span>
       </div>
-      <div v-else-if="!rows.length" class="sch-body sch-msg" :style="bodyStyle">{{ t('changes.history.none', 'No commits yet') }}</div>
+      <!-- A refresh that failed over an empty history: its error and Retry show (the list below, with no row). -->
+      <div v-else-if="!rows.length && state.status !== 'error'" class="sch-body sch-msg" :style="bodyStyle">{{ t('changes.history.none', 'No commits yet') }}</div>
       <div v-else ref="listEl" class="sch-body" :style="bodyStyle" data-test="sc-history-list">
         <div v-if="state.status === 'error'" class="sch-file-meta bad sch-stale-error" data-test="sc-history-error">
           <span :title="state.error">{{ state.error }}</span>

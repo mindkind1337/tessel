@@ -970,4 +970,34 @@ describe('Source Control: loading, empty and error states', () => {
     expect(w.find('[data-test="sc-history"]').text()).toContain('Loading graph')
     await w.find('[data-test="sc-history-toggle"]').trigger('click') // closed again for the next tests
   })
+
+  it('Commits: a refresh that fails over an empty history shows its error and Retry', async () => {
+    const answers = []
+    api({
+      status: (q) => ({ ...status([]), top: q.root }),
+      history: (q) => new Promise((resolve) => answers.push({ q, resolve }))
+    })
+    make({ root: 'C:/empty' })
+    await flushPromises()
+    await w.find('[data-test="sc-history-toggle"]').trigger('click')
+    await flushPromises()
+    answers[0].resolve({ ok: true, items: [] })
+    await flushPromises()
+    expect(w.find('[data-test="sc-history"]').text()).toContain('No commits yet')
+    await w.find('[data-test="sc-history-refresh"]').trigger('click')
+    await flushPromises()
+    expect(answers).toHaveLength(2)
+    answers[1].resolve({ ok: false, error: 'Commits unreadable' })
+    await flushPromises()
+    expect(w.find('[data-test="sc-history-error"]').text()).toContain('Commits unreadable')
+    expect(w.find('[data-test="sc-history"]').text()).not.toContain('No commits yet')
+    await w.find('[data-test="sc-history-retry"]').trigger('click')
+    await flushPromises()
+    expect(answers).toHaveLength(3)
+    answers[2].resolve({ ok: true, items: [] })
+    await flushPromises()
+    expect(w.find('[data-test="sc-history-error"]').exists()).toBe(false)
+    expect(w.find('[data-test="sc-history"]').text()).toContain('No commits yet')
+    await w.find('[data-test="sc-history-toggle"]').trigger('click') // closed again for the next tests
+  })
 })
