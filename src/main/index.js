@@ -6314,11 +6314,20 @@ function cliFocusWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   // Windows keeps a background program from taking the focus: on top for a
-  // moment brings the window to the front all the same.
+  // moment brings the window to the front all the same. A window pinned on
+  // top (the toolbar's pin) stays pinned.
+  const pinned = mainWindow.isAlwaysOnTop()
   mainWindow.setAlwaysOnTop(true)
   mainWindow.focus()
-  mainWindow.setAlwaysOnTop(false)
+  if (!pinned) mainWindow.setAlwaysOnTop(false)
 }
+// The toolbar's pin (Settings: alwaysOnTop): Tessel's window stays above every
+// other window, until it is unpinned. -> whether it is on top now.
+ipcMain.handle('window:setAlwaysOnTop', (event, on) => {
+  if (!fromMainWindow(event)) return false
+  mainWindow.setAlwaysOnTop(on === true)
+  return mainWindow.isAlwaysOnTop()
+})
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),
   focus: async () => {

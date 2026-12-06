@@ -4262,6 +4262,19 @@ function toggleBroadcast() {
   broadcast.value = !broadcast.value
 }
 
+// The toolbar's pin: Tessel's window stays above every other window. Saved
+// with the settings, so it comes back pinned at the next launch.
+function toggleAlwaysOnTop() {
+  settings.alwaysOnTop = !settings.alwaysOnTop
+}
+watch(
+  () => settings.alwaysOnTop,
+  (on) => {
+    if (window.shellApi.setAlwaysOnTop) window.shellApi.setAlwaysOnTop(!!on)
+  },
+  { immediate: true }
+)
+
 function applyGrid(v) {
   if (!v) return
   const [cols, rows] = v.split('x').map(Number)
@@ -4369,6 +4382,9 @@ function buildCommands() {
   add(layout, floating.state.open ? t('app.cmd.hideFloating', 'Hide the floating terminal') : t('app.cmd.showFloating', 'Show the floating terminal'), toggleFloating, {
     shortcut: 'Ctrl+`',
     hint: t('app.cmd.floatingHint', "A terminal over the workspace, in the project's folder; it keeps running when hidden")
+  })
+  add(layout, settings.alwaysOnTop ? t('app.cmd.unpinWindow', 'Unpin Tessel (no longer above other windows)') : t('app.cmd.pinWindow', 'Pin Tessel above other windows'), toggleAlwaysOnTop, {
+    hint: t('app.cmd.pinWindowHint', 'Tessel stays in front of every other window, even when you click elsewhere')
   })
 
   const agentsGroup = t('app.cmd.group.agents', 'Agents')
@@ -15199,6 +15215,27 @@ onBeforeUnmount(() => {
             />
           </svg>
         </button>
+        <!-- The pin: Tessel's window stays above every other window. -->
+        <button
+          class="tb-icon tb-secondary"
+          :class="{ on: settings.alwaysOnTop }"
+          data-test="pin-window"
+          :title="settings.alwaysOnTop ? t('app.toolbar.pinOn', 'Pinned: Tessel stays above every other window. Click to unpin.') : t('app.toolbar.pinOff', 'Pin Tessel above every other window')"
+          :aria-label="t('app.toolbar.pin', 'Pin above other windows')"
+          :aria-pressed="!!settings.alwaysOnTop"
+          @click="toggleAlwaysOnTop"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M6 2.2h4M6.6 2.2v3.6L4.4 8.3v1.1h7.2V8.3L9.4 5.8V2.2M8 9.4v4.4"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              :fill="settings.alwaysOnTop ? 'currentColor' : 'none'"
+            />
+          </svg>
+        </button>
         <div class="menu-group tb-secondary" @pointerdown.stop>
           <button
             class="tb-icon"
@@ -15358,6 +15395,9 @@ onBeforeUnmount(() => {
             <button class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="floating.state.open" @click="menuAction(toggleFloating)">
               <span class="menu-item-name">{{ t('app.toolbar.floating', 'Floating terminal') }}<span v-if="floating.state.open" class="menu-check" aria-hidden="true"> ✓</span></span>
               <span class="menu-shortcut">Ctrl+`</span>
+            </button>
+            <button class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="!!settings.alwaysOnTop" data-test="pin-window-menu" @click="menuAction(toggleAlwaysOnTop)">
+              <span class="menu-item-name">{{ t('app.toolbar.pin', 'Pin above other windows') }}<span v-if="settings.alwaysOnTop" class="menu-check" aria-hidden="true"> ✓</span></span>
             </button>
             <div class="menu-sep"></div>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => splitActive('row'))">

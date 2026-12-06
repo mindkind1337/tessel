@@ -652,6 +652,9 @@ like VS Code Live Share:
   floating terminal, the two side panels) gather under one `⋯` button, then the
   version and the command box's words go (its icon stays); the Live Share pill shows
   its dot and the number of people, its words in the tooltip.
+- **Pin above other windows**: the pin in the toolbar (also in the `⋯` menu and the
+  command palette) keeps Tessel's window in front of every other window, even when
+  you click elsewhere; it is saved, so Tessel comes back pinned at the next launch.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - Low CPU and GPU use: hidden terminals stop drawing while agents work.

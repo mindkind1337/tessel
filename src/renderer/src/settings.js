@@ -132,6 +132,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // until you open their pane; one still running in the terminal host is
   // kept as it is (agentSleep.js sleepsAtStart).
   startAsleep: false,
+  // Tessel's window stays above every other window (the toolbar's pin).
+  alwaysOnTop: false,
   resumeAgents: true,
   // What a new project starts (projectLauncher.js): 'ask' (its launcher),
   // 'terminal', 'terminal:<shellId>' or 'agent:<agentId>'.

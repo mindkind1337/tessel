@@ -1024,6 +1024,8 @@ const api = {
     ipcRenderer.on('window:shown', handler)
     return () => ipcRenderer.removeListener('window:shown', handler)
   },
+  // Keep the window above every other window (the toolbar's pin) -> on top now.
+  setAlwaysOnTop: (on) => ipcRenderer.invoke('window:setAlwaysOnTop', on === true),
 
   // Subscriptions return an unsubscribe function.
   onData: (cb) => onShared('pty:data', cb),
