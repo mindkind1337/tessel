@@ -830,7 +830,8 @@ export function registerLiveShare({
       if (req.op === 'sessions.details') return await pastSessions.details(req.project, req.args, where)
       const home = chatHomes(s)
       const panes = (chatSources.get(req.project) || []).filter((c) => c.terminal && home.get(c.id) === req.project)
-      return await pastSessions.terminal(req.project, req.args, { ...where, panes })
+      // A pane on an SSH host: written from its own folders there.
+      return await pastSessions.terminal(req.project, req.args, { ...where, panes, paneRoots: (p) => chatRootsOf(req.project, p) })
     } catch (err) {
       // Over the guest's git budget (the hidden files' check): later.
       return { ok: false, code: err && err.code === 'busy' ? 'busy' : 'failed' }

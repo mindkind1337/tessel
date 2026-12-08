@@ -152,6 +152,50 @@ describe('Live Share history: what the terminal agents said', () => {
     expect(again.data.panes['pane-1']).toEqual({ key: entry.key, same: true })
   })
 
+  it('an agent on an SSH host: asked with its host, its texts written from its own folders there', async () => {
+    const remote = [
+      { id: 'pane-r', agentId: 'claude', sessionId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', hostId: 'ssh-abc-1', terminal: true, roots: ['/srv/game'] },
+      { id: 'pane-l', agentId: 'claude', sessionId: 'sess-local-1', accountId: null, terminal: true }
+    ]
+    const readTerminal = vi.fn(async () => ({
+      ok: true,
+      panes: {
+        'pane-r': {
+          key: '7|1234|0',
+          items: [
+            { role: 'user', t: 1, text: `fix /srv/game/server/main.lua with ${SECRET}` },
+            // The last one is a form the text's own rewriting does not see: the final check takes it out.
+            { role: 'agent', t: 2, text: 'read /home/fivem/.ssh/id_ed25519 and /srv/other/x.cfg then cd_/srv/game/x', model: '/home/fivem/models/x' }
+          ]
+        },
+        'pane-l': { key: 'k2', items: [{ role: 'agent', t: 3, text: `see ${ROOT}\\src\\a.js` }] }
+      }
+    }))
+    const h = createShareHistory({ readTerminal, key: Buffer.alloc(32, 1) })
+    const paneRoots = vi.fn((p) => ({ roots: p.roots, raw: p.roots }))
+    const res = await h.terminal('ws-1', {}, { ...where, panes: remote, paneRoots })
+    expect(readTerminal.mock.calls[0][0].panes).toEqual([
+      { ask: 'pane-r', paneId: 'pane-r', agent: 'claude', sessionId: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', hostId: 'ssh-abc-1' },
+      { ask: 'pane-l', paneId: 'pane-l', agent: 'claude', sessionId: 'sess-local-1', accountId: null }
+    ])
+    // Only the pane on the host is written from its own folders.
+    expect(paneRoots).toHaveBeenCalledTimes(1)
+    expect(paneRoots.mock.calls[0][0].id).toBe('pane-r')
+    const said = JSON.stringify(res)
+    for (const leak of [SECRET, 'ssh-abc-1', '3f2504e0', 'id_ed25519', '/home/fivem', '/srv/other', '/srv/game', 'models']) expect(said).not.toContain(leak)
+    const [mine, theirs] = res.data.panes['pane-r'].items
+    expect(mine.text).toContain('server/main.lua')
+    expect(theirs.role).toBe('agent')
+    expect(res.data.panes['pane-l'].items[0].text).toContain('src')
+    // No folders given for it: every path of its texts is hidden.
+    const bare = await h.terminal('ws-1', {}, { ...where, panes: remote })
+    expect(JSON.stringify(bare)).not.toContain('main.lua')
+    expect(bare.data.panes['pane-r'].items).toHaveLength(2)
+    // Its folders could not be said: the same.
+    const broken = await h.terminal('ws-1', {}, { ...where, panes: remote, paneRoots: () => { throw new Error('x') } })
+    expect(JSON.stringify(broken)).not.toContain('main.lua')
+  })
+
   it('keeps the newest items within the bytes cap', async () => {
     const items = Array.from({ length: 150 }, (_, i) => ({ role: 'agent', t: i, text: 'x'.repeat(5000) }))
     const h = createShareHistory({ readTerminal: async () => ({ ok: true, panes: { 'pane-1': { key: 'k', items } } }), key: Buffer.alloc(32, 1) })

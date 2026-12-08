@@ -18,7 +18,10 @@
 // agent of the project said in its terminal (chat/terminalConversations.js,
 // asked for the project's agent panes the host's window lists), each text
 // masked the same way; the reader's key for "nothing changed" is given to
-// guests as an HMAC too (it names the session), turned back here.
+// guests as an HMAC too (it names the session), turned back here. An agent
+// on an SSH host: its file is there, read over the host's connection (asked
+// with the pane's host), and its texts are written from the pane's own
+// folders on that host (where.paneRoots), never this computer's.
 //
 // Every text then has the share's hidden files it names as "…" (where:
 // maskHidden, shareHiddenText.js: .git, .tessel, secrets and what git
@@ -26,7 +29,7 @@
 // assertNoHostPaths at the end (the project's folders, any drive, share or
 // long path become "…").
 import crypto from 'crypto'
-import { CHAT_LIMITS, guestChatEvents, guestText, harnessUserText, stripHarnessBlocks } from './shareChat.js'
+import { CHAT_LIMITS, cleanRoots, guestChatEvents, guestText, harnessUserText, stripHarnessBlocks } from './shareChat.js'
 import { assertNoHostPaths } from './shareScope.js'
 
 export const HISTORY_OPS = Object.freeze({
@@ -166,10 +169,26 @@ export function createShareHistory({ listSessions, sessionDetails, readTerminal 
 
   // What was said in the project's terminal agents. panes: the project's
   // agent panes with a terminal (the host window's chats of it: id, agentId,
-  // sessionId, accountId). args: { from, known: { paneId: key } }.
+  // sessionId, accountId, or hostId for a pane on an SSH host). args:
+  // { from, known: { paneId: key } }. where.paneRoots(pane) -> { roots, raw }:
+  // the folders a pane on an SSH host is written from (none given: every
+  // path of its texts is hidden).
   // -> { ok, data: { panes: { paneId: { key, items } | { key, same: true } } } }
   async function terminal(project, args, where) {
     const { panes, roots, rawRoots } = where
+    const onHost = (p) => typeof p.hostId === 'string' && !!p.hostId
+    const raws = [...(Array.isArray(rawRoots) ? rawRoots : [])]
+    const hostRoots = (p) => {
+      let own = null
+      try {
+        own = typeof where.paneRoots === 'function' ? where.paneRoots(p) : null
+      } catch {
+        own = null
+      }
+      const list = own && Array.isArray(own.roots) ? own.roots : []
+      for (const r of own && Array.isArray(own.raw) ? own.raw : list) if (typeof r === 'string' && r && !raws.includes(r)) raws.push(r)
+      return cleanRoots(list)
+    }
     if (typeof readTerminal !== 'function') return { ok: false, code: 'unavailable' }
     const a = args && typeof args === 'object' ? args : {}
     const from = Number.isFinite(a.from) && a.from >= 0 ? a.from : 0
@@ -185,7 +204,11 @@ export function createShareHistory({ listSessions, sessionDetails, readTerminal 
       res = await readTerminal({
         from,
         known,
-        panes: asks.map((p) => ({ ask: p.id, paneId: p.id, agent: p.agentId, sessionId: p.sessionId, ...(p.accountId !== undefined ? { accountId: p.accountId } : {}) }))
+        panes: asks.map((p) =>
+          onHost(p)
+            ? { ask: p.id, paneId: p.id, agent: p.agentId, sessionId: p.sessionId, hostId: p.hostId }
+            : { ask: p.id, paneId: p.id, agent: p.agentId, sessionId: p.sessionId, ...(p.accountId !== undefined ? { accountId: p.accountId } : {}) }
+        )
       })
     } catch {
       res = null
@@ -206,12 +229,14 @@ export function createShareHistory({ listSessions, sessionDetails, readTerminal 
       }
       const items = []
       const list = Array.isArray(r.items) ? r.items.slice(-L.items) : []
+      const textRoots = onHost(p) ? hostRoots(p) : roots
       for (const it of list) {
         if (!it || (it.role !== 'user' && it.role !== 'agent') || !Number.isFinite(it.t)) continue
-        const text = guestText(str(it.text), roots, L.itemText)
+        const text = guestText(str(it.text), textRoots, L.itemText)
         if (!text) continue
         const item = { role: it.role, t: it.t, text }
-        if (typeof it.model === 'string' && MODEL.test(it.model)) item.model = it.model
+        // A model named by a file (a local one, by its path): not said.
+        if (typeof it.model === 'string' && MODEL.test(it.model) && !/^[/~.]/.test(it.model)) item.model = it.model
         if (typeof it.effort === 'string' && EFFORT.test(it.effort)) item.effort = it.effort
         items.push(item)
       }
@@ -231,7 +256,7 @@ export function createShareHistory({ listSessions, sessionDetails, readTerminal 
     const all = Object.values(out).flatMap((e) => e.items || [])
     const texts = await masker(where)(all.map((it) => it.text))
     all.forEach((it, i) => (it.text = texts[i]))
-    return { ok: true, data: assertNoHostPaths({ panes: out }, rawRoots).value }
+    return { ok: true, data: assertNoHostPaths({ panes: out }, raws).value }
   }
 
   return {
