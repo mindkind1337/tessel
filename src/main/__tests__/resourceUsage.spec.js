@@ -49,13 +49,51 @@ describe('snapshot', () => {
     })
     expect(snap.app.main.memory).toBe(200000000)
     expect(snap.app.renderer.memory).toBe(300000000)
-    expect(snap.app.other.memory).toBe(50000000 + 40000000)
+    // The graphics process apart; the terminal host with the rest.
+    expect(snap.app.gpu.memory).toBe(50000000)
+    expect(snap.app.other.memory).toBe(40000000)
+    expect(snap.app.browser.memory).toBe(0)
+    expect(snap.app.total.memory).toBe(200000000 + 300000000 + 90000000)
     expect(snap.sessions.a).toMatchObject({ memory: 560000000, processCount: 2 })
     expect(snap.sessions.b).toMatchObject({ memory: 60000000, processCount: 1 })
     expect(snap.sessions.gone).toBeUndefined()
     expect(snap.totalMemory).toBe(200000000 + 300000000 + 90000000 + 560000000 + 60000000)
     expect(snap.processMemoryMetric).toBe('working-set')
     expect(snap.totalPrivateMemory).toBeGreaterThan(0)
+  })
+
+  it("the browser's pages apart, each with its own processes", () => {
+    const more = [...appMetrics, { pid: 103, type: 'Tab', cpu: { percentCPUUsage: 5 }, memory: { workingSetSize: 2 } }, { pid: 104, type: 'Tab', cpu: { percentCPUUsage: 1 }, memory: { workingSetSize: 3 } }]
+    const snap = buildSnapshot({
+      procs: [...procs, { pid: 103, ppid: 100, memory: 70000000, privateMemory: 1024, ticks: 0 }, { pid: 104, ppid: 100, memory: 30000000, privateMemory: 1024, ticks: 0 }],
+      appMetrics: more,
+      platform: 'win32',
+      cpuOf: (p) => (p.pid === 103 ? 5 : 0),
+      pages: [
+        // Its own process and a frame's; 3000 is not one of Tessel's processes.
+        { id: 7, pids: [103, 104, 3000] },
+        // Asleep: no process.
+        { id: 8, pids: [] },
+        // Never Tessel's main process, and a process counts for the first page that has it.
+        { id: 9, pids: [100, 104] },
+        { id: 7, pids: [101] },
+        null,
+        { id: 'x', pids: [101] }
+      ]
+    })
+    expect(snap.app.pages[7]).toMatchObject({ memory: 100000000, cpu: 5, processCount: 2 })
+    expect(snap.app.pages[8]).toMatchObject({ memory: 0, processCount: 0 })
+    // 9 has a process (104, counted for 7): running, not asleep; 8 has none.
+    expect(snap.app.pages[9]).toMatchObject({ memory: 0, processCount: 0, live: true })
+    expect(snap.app.pages[8].live).toBe(false)
+    expect(snap.app.pages[7].live).toBe(true)
+    expect(Object.keys(snap.app.pages).sort()).toEqual(['7', '8', '9'])
+    expect(snap.app.browser.memory).toBe(100000000)
+    // The window keeps its own; the main process is never a page's.
+    expect(snap.app.renderer.memory).toBe(300000000)
+    expect(snap.app.main.memory).toBe(200000000)
+    expect(snap.app.total.memory).toBe(200000000 + 300000000 + 50000000 + 100000000)
+    expect(snap.totalMemory).toBe(snap.app.total.memory)
   })
 
   it('never counts a process twice across terminals', () => {

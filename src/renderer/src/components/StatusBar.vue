@@ -6,7 +6,7 @@
 // typing goes and the panes (Tessel's former footer). Right: keep awake, the
 // Resource Manager (memory · terminals), live ports, remote hosts.
 // Right-click the bar to choose its indicators.
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, inject, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   Coffee,
   MemoryStick,
@@ -17,7 +17,8 @@ import {
   Activity,
   ChevronRight,
   FolderOpen,
-  RefreshCw
+  RefreshCw,
+  Moon
 } from 'lucide-vue-next'
 import OrcaMenu from './OrcaMenu.vue'
 import PortRow from './sidebar/PortRow.vue'
@@ -31,7 +32,8 @@ import {
   resourceTree,
   portsSummary,
   createResourceHistory,
-  APP_HISTORY_KEY
+  APP_HISTORY_KEY,
+  BROWSER_HISTORY_KEY
 } from '../statusBarModel'
 import { t } from '../i18n'
 
@@ -47,9 +49,12 @@ const props = defineProps({
   portsRefreshing: { type: Boolean, default: false },
   portsUnavailable: { type: String, default: '' },
   // Agent updates running in the background: [{ id, name }]
-  agentUpdating: { type: Array, default: () => [] }
+  agentUpdating: { type: Array, default: () => [] },
+  // The browser's pages: [{ id, guestId, label, group, asleep, side }]
+  browserPages: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['focus-pane', 'activate-card', 'port-open', 'port-copy', 'port-stop', 'refresh-ports', 'open-agent-updates'])
+const emit = defineEmits(['focus-pane', 'activate-card', 'port-open', 'port-copy', 'port-stop', 'refresh-ports', 'open-agent-updates', 'pages-slept'])
+const askConfirm = inject('askConfirm', null)
 const agentUpdatingText = computed(() => {
   const list = props.agentUpdating || []
   if (!list.length) return ''
@@ -111,6 +116,7 @@ const resourcesOpen = ref(false)
 const resourceAnchor = ref(null)
 const sortBy = ref('memory') // 'name' | 'cpu' | 'memory'
 const appExpanded = ref(false)
+const browserExpanded = ref(true)
 let pollTimer = 0
 let fetching = null
 // Sparklines: each snapshot we already fetch adds one memory sample per
@@ -182,7 +188,43 @@ watch(() => shows('resource-usage'), () => startPolling())
 onBeforeUnmount(() => clearInterval(pollTimer))
 const metricLabel = computed(() => (snapshot.value && snapshot.value.processMemoryMetric === 'rss' ? 'RSS' : 'WS'))
 const memBadge = computed(() => (snapshot.value ? formatMemory(snapshot.value.totalMemory) : '—'))
-const tree = computed(() => resourceTree(snapshot.value, props.terminals, sortBy.value))
+const tree = computed(() => resourceTree(snapshot.value, props.terminals, sortBy.value, props.browserPages))
+// --- The browser's pages: what each uses, and putting them to sleep ---------
+// (Tessel's own, not Orca's.) A page asleep has no process: its memory is
+// given back, it keeps its address and loads again when woken in its pane.
+const awakePages = computed(() => tree.value.browser.pages.filter((p) => p.state === 'awake'))
+const browserTitle = computed(() => `${t('statusBar.resources.browserPages', 'Browser pages')} (${tree.value.browser.pages.length})`)
+const pageStateText = (p) => (p.state === 'asleep' ? t('statusBar.resources.asleep', 'Asleep') : t('statusBar.resources.stopped', 'Stopped'))
+const pageTitle = (p) => (p.group ? `${p.label} — ${p.group}` : p.label)
+const sleepBusy = ref(false)
+async function sleepPages(pages, all) {
+  const api = window.shellApi && window.shellApi.browser
+  const ids = pages.map((p) => p.guestId)
+  if (!api || typeof api.sleepPages !== 'function' || !ids.length || sleepBusy.value) return
+  sleepBusy.value = true
+  try {
+    if (all) {
+      const question = {
+        title: t('statusBar.resources.sleepAllTitle', 'Put every browser page to sleep?'),
+        text: t('statusBar.resources.sleepAllText', 'Their memory is given back. Each page keeps its address and loads again when you wake it in its pane. What was not saved in a page (a form being filled, a game) is lost. Pages playing sound or driven by an agent stay awake.'),
+        confirmLabel: t('statusBar.resources.sleepAll', 'Sleep all')
+      }
+      const ok = askConfirm ? await askConfirm(question) : true
+      if (!ok) return
+    }
+    const res = await api.sleepPages(ids, { keepAudible: !!all })
+    if (res && res.ok) emit('pages-slept', { slept: res.slept || 0, kept: res.kept || 0 })
+  } catch {
+    // Nothing slept: the list says so at its next reading.
+  } finally {
+    sleepBusy.value = false
+  }
+  setTimeout(fetchSnapshot, 700)
+}
+function goToPage(p) {
+  if (p.side) return
+  focusSession(p.id)
+}
 const terminalCount = computed(() => props.terminals.length)
 // The column and the totals say Memory and Private in words; which measure
 // (working set or RSS) is in their tooltips.
@@ -275,7 +317,7 @@ function placePopover(anchor) {
     popPos.value = { left, top }
   })
 }
-watch([resourcesOpen, portsOpen, tree, appExpanded, () => ports.value.workspaceCount, externalExpanded], () => {
+watch([resourcesOpen, portsOpen, tree, appExpanded, browserExpanded, () => ports.value.workspaceCount, externalExpanded], () => {
   if (resourcesOpen.value) placePopover(resourceAnchor.value)
   else if (portsOpen.value) placePopover(portsAnchor.value)
 })
@@ -513,6 +555,60 @@ defineExpose({ openResources, openPorts })
                   <span class="sb-res-mem">{{ s.bound ? formatMemory(s.memory) : '—' }}</span>
                 </button>
               </div>
+              <div v-if="tree.browser.pages.length || tree.browser.memory > 0" class="sb-res-group" data-test="sb-res-browser">
+                <div class="sb-res-row group sb-res-browser">
+                  <button
+                    type="button"
+                    class="sb-res-fold"
+                    :aria-expanded="browserExpanded"
+                    :aria-label="browserTitle"
+                    @click="browserExpanded = !browserExpanded"
+                  >
+                    <ChevronRight :size="12" class="sb-res-chevron" :class="{ open: browserExpanded }" aria-hidden="true" />
+                    <span class="sb-res-name">{{ browserTitle }}</span>
+                  </button>
+                  <ResourceSparkline :samples="historyOf(BROWSER_HISTORY_KEY)" />
+                  <span class="sb-res-cpu">{{ formatCpu(tree.browser.cpu) }}</span>
+                  <span class="sb-res-mem">{{ formatMemory(tree.browser.memory) }}</span>
+                </div>
+                <template v-if="browserExpanded">
+                  <div class="sb-res-row session sb-res-actions">
+                    <button
+                      type="button"
+                      class="sb-res-sleep-all"
+                      data-test="sb-sleep-all"
+                      :disabled="!awakePages.length || sleepBusy"
+                      :title="t('statusBar.resources.sleepAllHint', 'Put every browser page to sleep: their memory is given back, each loads again when you wake it')"
+                      @click="sleepPages(awakePages, true)"
+                    >
+                      <Moon :size="11" aria-hidden="true" />{{ t('statusBar.resources.sleepAll', 'Sleep all') }}
+                    </button>
+                  </div>
+                  <div v-for="p in tree.browser.pages" :key="p.id" class="sb-res-row session sb-res-page" :class="{ still: p.state !== 'awake' }" data-test="sb-res-page">
+                    <span class="sb-res-dot" :class="{ bound: p.state === 'awake' }" aria-hidden="true"></span>
+                    <button type="button" class="sb-res-name sb-res-go" :disabled="p.side" :title="pageTitle(p)" @click="goToPage(p)">
+                      {{ p.label }}<span v-if="p.group" class="sb-res-where"> · {{ p.group }}</span>
+                    </button>
+                    <button
+                      v-if="p.state === 'awake'"
+                      type="button"
+                      class="sb-res-sleep"
+                      data-test="sb-sleep-page"
+                      :disabled="sleepBusy"
+                      :title="t('statusBar.resources.sleepOne', 'Put this page to sleep (what was not saved in it is lost)')"
+                      :aria-label="t('statusBar.resources.sleepOne', 'Put this page to sleep (what was not saved in it is lost)')"
+                      @click="sleepPages([p], false)"
+                    >
+                      <Moon :size="11" aria-hidden="true" />
+                    </button>
+                    <template v-if="p.state === 'awake'">
+                      <span class="sb-res-cpu">{{ formatCpu(p.cpu) }}</span>
+                      <span class="sb-res-mem">{{ formatMemory(p.memory) }}</span>
+                    </template>
+                    <span v-else class="sb-res-mem sb-res-state">{{ pageStateText(p) }}</span>
+                  </div>
+                </template>
+              </div>
               <div class="sb-res-group">
                 <button
                   type="button"
@@ -523,8 +619,8 @@ defineExpose({ openResources, openPorts })
                   <ChevronRight :size="12" class="sb-res-chevron" :class="{ open: appExpanded }" aria-hidden="true" />
                   <span class="sb-res-name caps">Tessel</span>
                   <ResourceSparkline :samples="historyOf(APP_HISTORY_KEY)" />
-                  <span class="sb-res-cpu">{{ formatCpu(snapshot.app.total.cpu) }}</span>
-                  <span class="sb-res-mem">{{ formatMemory(snapshot.app.total.memory) }}</span>
+                  <span class="sb-res-cpu">{{ formatCpu(tree.appTotal ? tree.appTotal.cpu : snapshot.app.total.cpu) }}</span>
+                  <span class="sb-res-mem">{{ formatMemory(tree.appTotal ? tree.appTotal.memory : snapshot.app.total.memory) }}</span>
                 </button>
                 <template v-if="appExpanded">
                   <div v-for="a in tree.app" :key="a.key" class="sb-res-row session">

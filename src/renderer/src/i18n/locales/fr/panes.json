@@ -38,7 +38,20 @@
       "other": "Autre",
       "memory": "Mémoire",
       "memoryLower": "mémoire",
-      "privateLower": "privée"
+      "privateLower": "privée",
+      "window": "Fenêtre",
+      "gpu": "Graphique",
+      "browserPages": "Pages du navigateur",
+      "asleep": "En veille",
+      "stopped": "Arrêtée",
+      "sleepAll": "Tout mettre en veille",
+      "sleepAllHint": "Mettre toutes les pages du navigateur en veille : leur mémoire est rendue, chacune se recharge quand vous la réveillez",
+      "sleepAllTitle": "Mettre toutes les pages du navigateur en veille ?",
+      "sleepAllText": "Leur mémoire est rendue. Chaque page garde son adresse et se recharge quand vous la réveillez dans son panneau. Ce qui n'était pas enregistré dans une page (un formulaire en cours, une partie) est perdu. Les pages qui jouent du son ou qu'un agent pilote restent éveillées.",
+      "sleepOne": "Mettre cette page en veille (ce qui n'y était pas enregistré est perdu)",
+      "sidePanel": "Panneau latéral",
+      "slept": "Pages du navigateur mises en veille : {{n}}.",
+      "sleptKept": "Restées éveillées (du son, un agent qui la pilote, ou un processus partagé avec une page dans ce cas) : {{n}}."
     },
     "ports": {
       "ariaLabel_one": "Ports, {{count}} port d'espace de travail",

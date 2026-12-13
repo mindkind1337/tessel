@@ -4008,7 +4008,9 @@ ipcMain.handle(
     resourceCollector.snapshot({
       appMetrics: app.getAppMetrics(),
       ptys: Array.isArray(q && q.ptys) ? q.ptys.filter((t) => t && typeof t.id === 'string' && Number.isSafeInteger(t.pid)).slice(0, 500) : [],
-      hostPids: ptyHostPids()
+      hostPids: ptyHostPids(),
+      // Each browser page's processes: the popover says what each one uses.
+      pages: browserGuests.pageProcesses()
     })
   )
 )

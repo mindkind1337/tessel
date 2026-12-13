@@ -13435,6 +13435,98 @@ body:has(.settings-page) > .orca-menu {
   margin-right: 20px;
 }
 
+/* The browser's pages in the Resource Manager (Tessel's own): the group's
+   line folds and has "Sleep all"; each page goes to its pane and has its
+   own sleep button, shown on hover. */
+.sb-res-fold,
+.sb-res-go {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-res-go {
+  display: block;
+}
+
+.sb-res-go:disabled {
+  cursor: default;
+}
+
+.sb-res-where {
+  color: var(--text-dim);
+}
+
+.sb-res-page.still .sb-res-go {
+  color: var(--text-dim);
+}
+
+.sb-res-sleep-all,
+.sb-res-sleep {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sb-res-row.sb-res-actions {
+  padding-top: 2px;
+  padding-bottom: 4px;
+  cursor: default;
+}
+
+.sb-res-row.sb-res-actions:hover {
+  background: none;
+}
+
+.sb-res-sleep {
+  padding: 2px 4px;
+  border-color: transparent;
+  opacity: 0;
+}
+
+.sb-res-page:hover .sb-res-sleep,
+.sb-res-sleep:focus-visible {
+  opacity: 1;
+}
+
+.sb-res-sleep-all:hover:not(:disabled),
+.sb-res-sleep:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--surface-3);
+  color: var(--text-strong);
+}
+
+.sb-res-sleep-all:disabled,
+.sb-res-sleep:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sb-res-state {
+  width: auto;
+  min-width: 64px;
+  font-style: italic;
+}
+
 /* Orca's Sparkline: 48 x 14, 1 px, stroke-muted-foreground/70. */
 .sb-res-spark {
   display: block;

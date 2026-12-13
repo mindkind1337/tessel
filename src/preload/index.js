@@ -664,6 +664,11 @@ const api = {
     agentSettings: (opts) => ipcRenderer.invoke('browser:agentSettings', opts),
     agentStop: (id) => ipcRenderer.invoke('browser:agentStop', id),
     onAgentControl: (cb) => subscribe('browser:agentControl', cb),
+    // Pages put to sleep from the Resource Manager (their process ended, the
+    // memory given back; Wake reloads). ids: their webContents ids.
+    // -> { ok, slept, kept }; onAsleep: { webContentsId, asleep }.
+    sleepPages: (ids, opts) => ipcRenderer.invoke('browser:sleepPages', ids, opts),
+    onAsleep: (cb) => subscribe('browser:asleep', cb),
     // Importing cookies from another browser (src/main/cookieImport): the
     // detected browsers and profiles with a cheap count, the import of a
     // profile or a file, and clearing the imported cookies. Only counts and

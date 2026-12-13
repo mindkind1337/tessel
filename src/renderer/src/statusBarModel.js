@@ -50,7 +50,11 @@ export function awakeCopy(mode, active) {
 
 // snapshot + terminals ([{ id, label, group, groupKey }]) -> groups of
 // sessions per workspace, sorted like Orca's popover (memory by default).
-export function resourceTree(snapshot, terminals, sortBy = 'memory') {
+// pages ([{ id, guestId, label, group, asleep, side }], Tessel's own): the
+// browser's pages, each with what its processes use; they are apart from
+// Tessel's own rows (appTotal: Tessel without them), so the popover says
+// where the memory is.
+export function resourceTree(snapshot, terminals, sortBy = 'memory', pages = []) {
   const groups = new Map()
   for (const term of terminals || []) {
     const s = snapshot && snapshot.sessions ? snapshot.sessions[term.id] : null
@@ -79,12 +83,37 @@ export function resourceTree(snapshot, terminals, sortBy = 'memory') {
   for (const g of list) g.sessions.sort(cmp)
   list.sort(cmp)
   const app = snapshot && snapshot.app
+  const inBrowser = (app && app.browser) || { cpu: 0, memory: 0 }
+  const buckets = (app && app.pages) || {}
+  const browserPages = []
+  for (const pg of Array.isArray(pages) ? pages : []) {
+    // No reading of it yet (a page just opened): listed with the next one.
+    const b = pg && Number.isSafeInteger(pg.guestId) ? buckets[pg.guestId] : null
+    if (!b) continue
+    // Running: it has a process (one it shares with another page counts there).
+    const running = typeof b.live === 'boolean' ? b.live : b.processCount > 0
+    browserPages.push({
+      id: pg.id,
+      guestId: pg.guestId,
+      label: pg.label || '',
+      group: pg.group || '',
+      side: !!pg.side,
+      // No process: put to sleep, or stopped by itself.
+      state: running ? 'awake' : pg.asleep ? 'asleep' : 'stopped',
+      cpu: running ? b.cpu || 0 : 0,
+      memory: running ? b.memory || 0 : 0
+    })
+  }
+  browserPages.sort(cmp)
   return {
     groups: list,
+    browser: { cpu: inBrowser.cpu || 0, memory: inBrowser.memory || 0, pages: browserPages },
+    appTotal: app && app.total ? { cpu: app.total.cpu - (inBrowser.cpu || 0), memory: app.total.memory - (inBrowser.memory || 0) } : null,
     app: app
       ? [
           { key: 'main', label: t('statusBar.resources.main', 'Main'), ...app.main },
-          { key: 'renderer', label: t('statusBar.resources.renderer', 'Renderer'), ...app.renderer },
+          { key: 'renderer', label: t('statusBar.resources.window', 'Window'), ...app.renderer },
+          ...(app.gpu && app.gpu.memory > 0 ? [{ key: 'gpu', label: t('statusBar.resources.gpu', 'Graphics'), ...app.gpu }] : []),
           ...(app.other && app.other.memory > 0
             ? [{ key: 'other', label: t('statusBar.resources.other', 'Other'), ...app.other }]
             : [])
@@ -102,6 +131,7 @@ export function resourceTree(snapshot, terminals, sortBy = 'memory') {
 export const HISTORY_CAPACITY = 60
 export const HISTORY_STALE_MS = 10 * 60 * 1000
 export const APP_HISTORY_KEY = '__app__'
+export const BROWSER_HISTORY_KEY = '__browser__'
 
 export function createResourceHistory({ capacity = HISTORY_CAPACITY, staleMs = HISTORY_STALE_MS } = {}) {
   const rings = new Map() // key -> { samples, touchedAt }
@@ -117,7 +147,12 @@ export function createResourceHistory({ capacity = HISTORY_CAPACITY, staleMs = H
   }
   // One snapshot: the app total and each workspace's summed memory.
   function record(snapshot, terminals, now = Date.now()) {
-    if (snapshot && snapshot.app && snapshot.app.total) push(APP_HISTORY_KEY, snapshot.app.total.memory, now)
+    if (snapshot && snapshot.app && snapshot.app.total) {
+      // Tessel without the browser's pages, which have their own line.
+      const pages = snapshot.app.browser ? snapshot.app.browser.memory || 0 : 0
+      push(APP_HISTORY_KEY, snapshot.app.total.memory - pages, now)
+      if (snapshot.app.browser) push(BROWSER_HISTORY_KEY, pages, now)
+    }
     for (const g of resourceTree(snapshot, terminals).groups) push(g.key, g.memory, now)
     sweep(now)
   }

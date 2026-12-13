@@ -3,7 +3,10 @@
 // (c) 2026 Lovecast Inc.): one host-wide process sweep (working set on
 // Windows, RSS elsewhere), Tessel's own processes from app.getAppMetrics()
 // (main, renderers, other), and every terminal's whole process tree, each
-// process counted once.
+// process counted once. Tessel's own: the graphics process apart, and each
+// browser page apart (its process and those of its frames from other
+// sites), so the popover says where the memory is.
+// Not from Orca.
 // Programs are started from a worker thread (spawnOffThread.js): a start
 // blocks the thread that makes it, seconds on a busy PC.
 import { execFileOff as execFile } from './spawnOffThread'
@@ -70,8 +73,9 @@ export function collectSubtree(rootPid, childrenOf, claimed) {
 const sum = (list, f) => list.reduce((n, x) => n + (f(x) || 0), 0)
 
 // procs: the sweep; appMetrics: app.getAppMetrics(); ptys: [{ id, pid }];
-// hostPids: the terminal host; cpuOf(proc) -> percent.
-export function buildSnapshot({ procs, appMetrics = [], ptys = [], hostPids = [], cpuOf = () => 0, platform = process.platform }) {
+// hostPids: the terminal host; cpuOf(proc) -> percent; pages: the browser's
+// pages [{ id, pids }] (a process two pages run in counts for the first).
+export function buildSnapshot({ procs, appMetrics = [], ptys = [], hostPids = [], cpuOf = () => 0, platform = process.platform, pages = [] }) {
   const byPid = new Map()
   const childrenOf = new Map()
   for (const p of procs || []) {
@@ -81,7 +85,15 @@ export function buildSnapshot({ procs, appMetrics = [], ptys = [], hostPids = []
   }
   const claimed = new Set()
   const bucket = () => ({ memory: 0, cpu: 0, privateMemory: 0 })
-  const app = { main: bucket(), renderer: bucket(), other: bucket() }
+  const app = { main: bucket(), renderer: bucket(), gpu: bucket(), browser: bucket(), other: bucket() }
+  const pageOfPid = new Map()
+  const pageBuckets = {}
+  for (const pg of Array.isArray(pages) ? pages : []) {
+    if (!pg || !Number.isSafeInteger(pg.id) || pageBuckets[pg.id]) continue
+    // live: it has a process (which may count for another page that has it too).
+    pageBuckets[pg.id] = { ...bucket(), processCount: 0, live: Array.isArray(pg.pids) && pg.pids.some((pid) => Number.isSafeInteger(pid) && pid > 0) }
+    for (const pid of Array.isArray(pg.pids) ? pg.pids : []) if (Number.isSafeInteger(pid) && !pageOfPid.has(pid)) pageOfPid.set(pid, pg.id)
+  }
   let hasPrivate = false
   const addTo = (b, pid, fallback) => {
     const p = byPid.get(pid)
@@ -95,8 +107,18 @@ export function buildSnapshot({ procs, appMetrics = [], ptys = [], hostPids = []
   for (const m of appMetrics) {
     if (!m || !Number.isInteger(m.pid) || claimed.has(m.pid)) continue
     claimed.add(m.pid)
-    const b = m.type === 'Browser' || m.type === 'browser' ? app.main : m.type === 'Tab' || m.type === 'renderer' || m.type === 'tab' ? app.renderer : app.other
-    addTo(b, m.pid, { memory: (m.memory?.workingSetSize || 0) * 1024, cpu: m.cpu?.percentCPUUsage || 0 })
+    const fallback = { memory: (m.memory?.workingSetSize || 0) * 1024, cpu: m.cpu?.percentCPUUsage || 0 }
+    // Only a process Electron says is Tessel's is ever a page's.
+    const pageId = pageOfPid.get(m.pid)
+    if (pageId !== undefined && m.type !== 'Browser' && m.type !== 'browser') {
+      addTo(app.browser, m.pid, fallback)
+      addTo(pageBuckets[pageId], m.pid, fallback)
+      pageBuckets[pageId].processCount++
+      continue
+    }
+    const b =
+      m.type === 'Browser' || m.type === 'browser' ? app.main : m.type === 'Tab' || m.type === 'renderer' || m.type === 'tab' ? app.renderer : m.type === 'GPU' || m.type === 'gpu' ? app.gpu : app.other
+    addTo(b, m.pid, fallback)
   }
   // The terminal host itself is Tessel's (not its terminals: those follow).
   for (const pid of hostPids) {
@@ -112,14 +134,15 @@ export function buildSnapshot({ procs, appMetrics = [], ptys = [], hostPids = []
     for (const pid of pids) addTo(b, pid)
     sessions[t.id] = { ...b, processCount: pids.length }
   }
+  const parts = [app.main, app.renderer, app.gpu, app.browser, app.other]
   const appTotal = {
-    memory: app.main.memory + app.renderer.memory + app.other.memory,
-    cpu: app.main.cpu + app.renderer.cpu + app.other.cpu,
-    privateMemory: app.main.privateMemory + app.renderer.privateMemory + app.other.privateMemory
+    memory: sum(parts, (b) => b.memory),
+    cpu: sum(parts, (b) => b.cpu),
+    privateMemory: sum(parts, (b) => b.privateMemory)
   }
   const list = Object.values(sessions)
   return {
-    app: { ...app, total: appTotal },
+    app: { ...app, pages: pageBuckets, total: appTotal },
     sessions,
     totalMemory: appTotal.memory + sum(list, (s) => s.memory),
     totalCpu: appTotal.cpu + sum(list, (s) => s.cpu),
@@ -132,7 +155,7 @@ export function createResourceCollector({ sweepFn = sweep, now = () => Date.now(
   let prev = new Map() // pid -> { ticks, at }
   let inFlight = null
 
-  async function snapshot({ appMetrics = [], ptys = [], hostPids = [] } = {}) {
+  async function snapshot({ appMetrics = [], ptys = [], hostPids = [], pages = [] } = {}) {
     if (inFlight) return inFlight
     inFlight = (async () => {
       const procs = await sweepFn()
@@ -147,7 +170,7 @@ export function createResourceCollector({ sweepFn = sweep, now = () => Date.now(
         return ((p.ticks - was.ticks) / 1e4 / (at - was.at)) * 100
       }
       for (const p of procs) if (p.ticks !== undefined) next.set(p.pid, { ticks: p.ticks, at })
-      const snap = buildSnapshot({ procs, appMetrics, ptys, hostPids, cpuOf })
+      const snap = buildSnapshot({ procs, appMetrics, ptys, hostPids, cpuOf, pages })
       prev = next
       return { ok: true, at, cpuCount, ...snap }
     })()

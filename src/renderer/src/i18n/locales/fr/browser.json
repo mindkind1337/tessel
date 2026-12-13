@@ -199,6 +199,11 @@
       "skippedCount_one": "{{n}} ignoré.",
       "skippedCount_other": "{{n}} ignorés.",
       "importAgain": "Importer de nouveau"
+    },
+    "sleep": {
+      "title": "Page en veille",
+      "text": "Cette page a été mise en veille pour rendre sa mémoire. Réveillez-la pour la charger de nouveau.",
+      "wake": "Réveiller"
     }
   },
   "browserDesign": {

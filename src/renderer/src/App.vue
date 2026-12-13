@@ -6293,6 +6293,25 @@ onMounted(() => {
   })
 })
 onBeforeUnmount(() => offAgentControl && offAgentControl())
+// A page put to sleep from the Resource Manager (its process ends next), or
+// not after all: noted on the page itself, here rather than in its pane,
+// which may be being built again just then (BrowserPane.vue reads it).
+let offPageAsleep = null
+onMounted(() => {
+  const api = window.shellApi.browser
+  if (!api || typeof api.onAsleep !== 'function') return
+  offPageAsleep = api.onAsleep((ev) => {
+    if (!ev || !Number.isSafeInteger(ev.webContentsId)) return
+    const id = Object.keys(pageGuests).find((k) => pageGuests[k] === ev.webContentsId)
+    if (!id) return
+    let node = sideBrowsers.value.find((b) => b.id === id) || null
+    for (const ws of workspaces.value) if (!node) node = findLeafIn(ws.tree, id)
+    if (!node) return
+    node.asleep = ev.asleep === true
+    node.asleepAt = Date.now()
+  })
+})
+onBeforeUnmount(() => offPageAsleep && offPageAsleep())
 
 // A browser pane dropped on the side panel: one of its web tabs now, shown;
 // the pane leaves the grid. The page opens again there on its address (see
@@ -14289,6 +14308,27 @@ const statusTerminals = computed(() => {
   return out
 })
 
+// The browser's pages for the status bar's Resource Manager: each page that
+// has (or had) a process, with its project. `asleep`: put to sleep there
+// (BrowserPane.vue notes it on the page).
+const statusBrowserPages = computed(() => {
+  const out = []
+  const add = (node, group, side) => {
+    const guestId = pageGuests[node.id]
+    if (!Number.isSafeInteger(guestId)) return
+    out.push({ id: node.id, guestId, label: node.paneName || node.title || displayUrl(node.url) || t('app.pane.browser', 'Browser'), group, asleep: node.asleep === true, side })
+  }
+  for (const ws of workspaces.value) forEachLeaf(ws.tree, (l) => l.kind === 'browser' && add(l, ws.name || '', false))
+  for (const b of sideBrowsers.value) add(b, t('statusBar.resources.sidePanel', 'Side panel'), true)
+  return out
+})
+function onPagesSlept(res) {
+  if (!res) return
+  let text = t('statusBar.resources.slept', 'Browser pages put to sleep: {{n}}.', { n: res.slept })
+  if (res.kept) text += ' ' + t('statusBar.resources.sleptKept', 'Left awake (playing sound, driven by an agent, or sharing its process with one that is): {{n}}.', { n: res.kept })
+  showToast(text, { timeout: 6000 })
+}
+
 // Ports per workspace for the status bar popover.
 const statusPortGroups = computed(() => {
   const groups = []
@@ -15559,6 +15599,8 @@ onBeforeUnmount(() => {
       :ports-refreshing="portScanner.state.refreshing"
       :ports-unavailable="portScanner.state.unavailableReason"
       :agent-updating="agentUpdatingNow"
+      :browser-pages="statusBrowserPages"
+      @pages-slept="onPagesSlept"
       @open-agent-updates="openSettingsAt('agents')"
       @focus-pane="focusPane"
       @activate-card="activateCardByKey"

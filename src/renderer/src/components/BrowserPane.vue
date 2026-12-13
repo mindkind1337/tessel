@@ -41,6 +41,7 @@ import {
   EyeOff,
   ExternalLink,
   Globe,
+  Moon,
   Loader2,
   Plug,
   RefreshCw,
@@ -261,7 +262,11 @@ function syncHistory() {
   canGoForward.value = !!call('canGoForward')
 }
 
+// A dom-ready within this of a page's sleep is from before it.
+const ASLEEP_SETTLE_MS = 3000
 function load(url) {
+  // Loaded again: no longer asleep (a failure after this is a failure).
+  if (props.node.asleep) props.node.asleep = false
   if (!ready) {
     pendingUrl = url
     return
@@ -295,6 +300,9 @@ function setTitle(title) {
 function onDomReady() {
   const first = !ready
   ready = true
+  // A page that runs is not asleep (not a dom-ready from before its sleep,
+  // still on its way when its process ended).
+  if (props.node.asleep && Date.now() - (props.node.asleepAt || 0) > ASLEEP_SETTLE_MS) props.node.asleep = false
   pageStarted.value = true
   startSlow.value = false
   clearTimeout(startTimer)
@@ -352,8 +360,12 @@ function onFailLoad(e) {
   }
 }
 function onGone(e) {
-  if (window.shellApi.log) window.shellApi.log('warn', `browser page stopped in ${props.node.id}: ${(e && ((e.details && e.details.reason) || e.reason)) || 'unknown'}`) // i18n-ignore
-  failure.value = { kind: 'crash', url: currentUrl.value }
+  // Put to sleep (the Resource Manager; App.vue notes it on the page, so a
+  // pane being built again does not miss it): said as asleep, with Wake,
+  // not as a failure.
+  const slept = props.node.asleep === true
+  if (!slept && window.shellApi.log) window.shellApi.log('warn', `browser page stopped in ${props.node.id}: ${(e && ((e.details && e.details.reason) || e.reason)) || 'unknown'}`) // i18n-ignore
+  failure.value = { kind: slept ? 'sleep' : 'crash', url: currentUrl.value }
   loading.value = false
   props.node.audible = false
 }
@@ -457,7 +469,7 @@ function onReloadClick() {
 }
 const reloadLabel = computed(() => {
   if (loading.value) return t('browser.nav.stop', 'Stop')
-  if (failure.value) return t('browser.failure.retry', 'Retry')
+  if (failure.value) return failure.value.kind === 'sleep' ? t('browser.sleep.wake', 'Wake') : t('browser.failure.retry', 'Retry')
   return t('browser.nav.reload', 'Reload')
 })
 const reloadMenu = ref(false)
@@ -473,7 +485,9 @@ function retry() {
   closeMenus()
   if (!f) return reload()
   loading.value = true
-  if (f.kind === 'crash') {
+  if (f.kind === 'crash' || f.kind === 'sleep') {
+    // Woken: a process that ends after this is a failure.
+    if (props.node.asleep) props.node.asleep = false
     call('reload')
     return
   }
@@ -986,6 +1000,8 @@ function mountPage() {
   const host = pageLayer()
   if (host) {
     const claimed = claimPage(props.node.id, host, initialSrc, pageOwner, partition)
+    // A new page runs: not asleep, whatever its pane was before.
+    if (!claimed.adopted && props.node.asleep) props.node.asleep = false
     page = claimed.page
     webviewEl.value = page.webview
     overlayTarget.value = page.overlay
@@ -1003,6 +1019,7 @@ function mountPage() {
     return
   }
   // No page layer (a pane shown on its own): the page in the pane.
+  if (props.node.asleep) props.node.asleep = false
   const el = createWebview(initialSrc, partition)
   if (pageEl.value) pageEl.value.insertBefore(el, pageEl.value.firstChild)
   webviewEl.value = el
@@ -1494,6 +1511,7 @@ defineExpose({ navigate, focusAddress })
           <div class="bp-failure-inner">
             <div class="bp-round">
               <ShieldAlert v-if="failureView.kind === 'certificate'" :size="20" />
+              <Moon v-else-if="failureView.kind === 'sleep'" :size="20" />
               <Globe v-else :size="20" />
             </div>
             <h2 class="bp-failure-title" data-test="browser-failure-title">{{ failureView.title }}</h2>
@@ -1504,13 +1522,13 @@ defineExpose({ navigate, focusAddress })
                 {{ t('browser.failure.tryHttps', 'Try HTTPS') }}
               </button>
               <button type="button" class="bp-fbtn outline" data-test="browser-retry" @click="retry">
-                <RefreshCw :size="15" />{{ t('browser.failure.retry', 'Retry') }}
+                <RefreshCw :size="15" />{{ failureView.kind === 'sleep' ? t('browser.sleep.wake', 'Wake') : t('browser.failure.retry', 'Retry') }}
               </button>
-              <button v-if="failure.kind !== 'crash'" type="button" class="bp-fbtn" data-test="browser-copy" @click="copyAddress(failure.url)">
+              <button v-if="failure.kind !== 'crash' && failure.kind !== 'sleep'" type="button" class="bp-fbtn" data-test="browser-copy" @click="copyAddress(failure.url)">
                 <Copy :size="15" />{{ t('browser.failure.copyAddress', 'Copy Address') }}
               </button>
               <button
-                v-if="failure.kind !== 'crash' && displayUrl(failure.url)"
+                v-if="failure.kind !== 'crash' && failure.kind !== 'sleep' && displayUrl(failure.url)"
                 type="button"
                 class="bp-fbtn"
                 data-test="browser-open-external"

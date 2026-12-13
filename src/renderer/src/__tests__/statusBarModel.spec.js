@@ -13,6 +13,7 @@ import {
   sparklineLead,
   createResourceHistory,
   APP_HISTORY_KEY,
+  BROWSER_HISTORY_KEY,
   HISTORY_CAPACITY,
   HISTORY_STALE_MS
 } from '../statusBarModel'
@@ -122,7 +123,55 @@ describe('status bar model', () => {
       ['Shop / repo', 100, ['a']]
     ])
     expect(tree.groups[0].sessions[1].bound).toBe(false)
-    expect(tree.app.map((a) => a.label)).toEqual(['Main', 'Renderer'])
+    expect(tree.app.map((a) => a.label)).toEqual(['Main', 'Window'])
+    expect(tree.browser.pages).toEqual([])
+    expect(tree.appTotal).toBeNull()
+  })
+
+  it("the browser's pages apart from Tessel's own rows: what each uses, asleep or stopped", () => {
+    const snap = {
+      sessions: {},
+      app: {
+        main: { memory: 10, cpu: 1 },
+        renderer: { memory: 20, cpu: 2 },
+        gpu: { memory: 5, cpu: 0 },
+        browser: { memory: 300, cpu: 7 },
+        other: { memory: 0, cpu: 0 },
+        pages: { 7: { memory: 100, cpu: 2, processCount: 1 }, 8: { memory: 200, cpu: 5, processCount: 2 }, 9: { memory: 0, cpu: 0, processCount: 0 }, 10: { memory: 0, cpu: 0, processCount: 0, live: false }, 13: { memory: 0, cpu: 0, processCount: 0, live: true } },
+        total: { memory: 335, cpu: 10 }
+      }
+    }
+    const pages = [
+      { id: 'p7', guestId: 7, label: 'Docs', group: 'Shop' },
+      { id: 'p8', guestId: 8, label: 'Game', group: 'Shop' },
+      { id: 'p9', guestId: 9, label: 'Mail', group: 'Shop', asleep: true },
+      { id: 'p10', guestId: 10, label: 'Old', group: '', side: true },
+      // No reading of it yet, no page of its own yet, an odd entry: not listed.
+      // Its process counts for another page that has it too: running all the same.
+      { id: 'p13', guestId: 13, label: 'Twin', group: 'Shop', asleep: true },
+      { id: 'p11', guestId: 11, label: 'New' },
+      { id: 'p12', guestId: null, label: 'Starting' },
+      null
+    ]
+    const tree = resourceTree(snap, [], 'memory', pages)
+    expect(tree.browser).toMatchObject({ memory: 300, cpu: 7 })
+    expect(tree.browser.pages.map((p) => [p.id, p.state, p.memory])).toEqual([
+      ['p8', 'awake', 200],
+      ['p7', 'awake', 100],
+      ['p9', 'asleep', 0],
+      ['p10', 'stopped', 0],
+      ['p13', 'awake', 0]
+    ])
+    expect(tree.browser.pages[3].side).toBe(true)
+    // Tessel's own line is without the pages.
+    expect(tree.appTotal).toEqual({ memory: 35, cpu: 3 })
+    expect(tree.app.map((a) => a.label)).toEqual(['Main', 'Window', 'Graphics'])
+    expect(resourceTree(snap, [], 'name', pages).browser.pages.map((p) => p.label)).toEqual(['Docs', 'Game', 'Mail', 'Old', 'Twin'])
+    // The graphs: Tessel without the pages, and the pages.
+    const h = createResourceHistory()
+    h.record(snap, [], 1000)
+    expect(h.read(APP_HISTORY_KEY)).toEqual([35])
+    expect(h.read(BROWSER_HISTORY_KEY)).toEqual([300])
   })
 
   it('counts workspace ports (shown even at 0) and external ones', () => {

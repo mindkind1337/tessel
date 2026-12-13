@@ -63,6 +63,8 @@ describe('browserPage.js', () => {
   })
 
   it('failure texts: a local server, another page, a certificate, a crash', () => {
+    // Put to sleep from the Resource Manager: said as asleep, not as a failure.
+    expect(loadFailureView({ kind: 'sleep', url: 'https://example.com/x' })).toMatchObject({ kind: 'sleep', title: 'Page asleep', hints: [], httpsUrl: null })
     const local = loadFailureView({ kind: 'load', code: -102, url: 'http://localhost:5173/' })
     expect(local.title).toBe("Can't reach localhost:5173")
     expect(local.description).toBe("We couldn't connect to your local server.")

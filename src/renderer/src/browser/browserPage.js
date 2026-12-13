@@ -71,6 +71,16 @@ function hostIn(url) {
 // { kind, title, description, hints[], httpsUrl }.
 export function loadFailureView(failure) {
   const f = failure || {}
+  // Put to sleep from the Resource Manager: its process ended on purpose.
+  if (f.kind === 'sleep') {
+    return {
+      kind: 'sleep',
+      title: t('browser.sleep.title', 'Page asleep'),
+      description: t('browser.sleep.text', 'This page was put to sleep to give its memory back. Wake it to load it again.'),
+      hints: [],
+      httpsUrl: null
+    }
+  }
   if (f.kind === 'crash') {
     return {
       kind: 'crash',

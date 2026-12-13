@@ -71,6 +71,13 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   A page prints only right after your own click (a page that prints by itself
   when it loads no longer opens the print dialog); right-click > **Print…**
   prints any page.
+- **Memory, page by page**: the status bar's Resource Manager lists every
+  browser page with the memory and CPU its processes use, apart from Tessel's
+  own (main, window, graphics). **Sleep all**, or the moon on one page, ends
+  the page's processes and gives their memory back: the page keeps its
+  address, its history and its sign-ins, and its pane shows **Wake** to load
+  it again. What was not saved in the page is lost. Pages playing sound or
+  driven by an agent stay awake when you sleep them all.
 - **Saved passwords**: import logins from your browsers into an encrypted,
   on-this-computer vault (never sent through Live Share), then fill them on a
   private page. All profiles of every Chromium browser are found — Chrome (and

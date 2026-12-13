@@ -280,7 +280,7 @@ export function contextMenuItems(params = {}, nav = {}) {
 // agentSessionOnly() -> bool: Settings > Browser > "Agents use a separate
 // browser session". On, guestById (the agents' only way to a page) gives only
 // pages of the agents' own session, never the user's with its logins.
-export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, pageGuardPreload = null }) {
+export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, pageGuardPreload = null, killProcess = (pid) => process.kill(pid) }) {
   const { webContents, clipboard, nativeImage, session: electronSession, Menu = null } = electron
   // guest id -> { cancel } while an element is being picked.
   const picking = new Map()
@@ -290,6 +290,12 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
   const downloads = createBrowserDownloads({ directory: downloadsDir, send, reveal: revealDownload })
 
   const warn = (msg) => log && log.warn('browser', msg)
+
+  // The pages attached in Tessel's window (the Resource Manager lists what
+  // each one uses), and those being put to sleep: their process ending is
+  // meant, not a failure.
+  const attached = new Set()
+  const sleeping = new Map() // guest id -> { guest, timer, frames }
 
   // The partition a browser session was made from (a popup window of a page
   // shares it), or null for a session that is not one of ours.
@@ -419,6 +425,14 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
 
   // did-attach-webview: the page's own rules.
   function onDidAttach(_event, guest) {
+    attached.add(guest)
+    const guestId = guest.id
+    guest.once('destroyed', () => {
+      attached.delete(guest)
+      const s = sleeping.get(guestId)
+      if (s) clearTimeout(s.timer)
+      sleeping.delete(guestId)
+    })
     // Its console kept for the agents' browser tools (agentBrowser.js).
     if (onGuest) {
       try {
@@ -706,6 +720,11 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
     // A page's process that ends (a crash, killed, out of memory): logged,
     // the window shows "page stopped" with Reload.
     guest.on('render-process-gone', (_event, details) => {
+      // Put to sleep (sleepPages): said to its pane already.
+      if (sleeping.has(guestId)) {
+        endFrames(guestId)
+        return
+      }
       warn(`a page's process ended: ${String((details && details.reason) || 'unknown').slice(0, 40)} (exit code ${details && details.exitCode})`)
     })
   }
@@ -823,6 +842,182 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
     if (guest.hostWebContents !== win.webContents) return null
     if (!isBrowserSession(guest.session)) return null
     return guest
+  }
+
+  // --- What the pages use, and putting them to sleep (the Resource Manager) -------------
+  const ourPage = (win, wc) => {
+    try {
+      return !!wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.hostWebContents === win.webContents && isBrowserSession(wc.session)
+    } catch {
+      return false
+    }
+  }
+  // The processes a page runs in: its own, and those of its frames from
+  // other sites (Chromium gives each site its own). ownOnly: without the
+  // frames. strict: null when it could not all be read (else what was read).
+  function pidsOf(wc, { ownOnly = false, strict = false } = {}) {
+    const pids = new Set()
+    try {
+      if (!wc || wc.isDestroyed()) return []
+      // Its process ended (asleep, or stopped by itself): it runs in none.
+      if (typeof wc.isCrashed === 'function' && wc.isCrashed()) return []
+      const own = typeof wc.getOSProcessId === 'function' ? wc.getOSProcessId() : 0
+      if (Number.isSafeInteger(own) && own > 0) pids.add(own)
+      if (!ownOnly) {
+        const frames = wc.mainFrame && wc.mainFrame.framesInSubtree
+        for (const f of Array.isArray(frames) ? frames : []) if (f && Number.isSafeInteger(f.osProcessId) && f.osProcessId > 0) pids.add(f.osProcessId)
+      }
+    } catch {
+      // A page whose process just ended, a frame going away.
+      if (strict) return null
+    }
+    return [...pids]
+  }
+  // -> [{ id, pids }] for every page of Tessel's window (no pid: its process
+  // is not running, asleep or stopped).
+  function pageProcesses() {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return []
+    const out = []
+    for (const wc of attached) if (ourPage(win, wc)) out.push({ id: wc.id, pids: pidsOf(wc) })
+    return out
+  }
+  // Every process something else than `skip` runs in: Tessel itself, its
+  // windows, the pages that stay awake, their frames. sure: false when it
+  // could not all be read (then no frame's process is ever ended).
+  // Tessel's window counts for its own process only: Chromium lists its
+  // pages' frames among the window's own (bare Electron 42, 2026-12-12).
+  function usedBy(win, skip) {
+    const used = new Set([process.pid])
+    let all = null
+    try {
+      all = typeof webContents.getAllWebContents === 'function' ? webContents.getAllWebContents() : null
+    } catch {
+      all = null
+    }
+    let sure = Array.isArray(all)
+    for (const wc of sure ? all : [win.webContents, ...attached]) {
+      if (skip.has(wc)) continue
+      const ownOnly = wc === win.webContents
+      let pids = pidsOf(wc, { ownOnly, strict: true })
+      if (!pids) {
+        sure = false
+        pids = pidsOf(wc, { ownOnly })
+      }
+      for (const pid of pids) used.add(pid)
+    }
+    return { used, sure }
+  }
+  // A page put to sleep whose process ended: its frames from other sites
+  // keep their own process (bare Electron 42, 2026-12-12), ended here, by
+  // the process ids Chromium gave for this page just before, and only those
+  // nothing that stays awake runs in.
+  function endFrames(id) {
+    const s = sleeping.get(id)
+    if (!s) return
+    clearTimeout(s.timer)
+    sleeping.delete(id)
+    if (!s.frames.length) return
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    const { used, sure } = usedBy(win, new Set([s.guest, ...[...sleeping.values()].map((x) => x.guest)]))
+    if (!sure) return
+    for (const pid of s.frames) {
+      if (used.has(pid)) continue
+      // Once: another page going to sleep may have had a frame in it too.
+      for (const other of sleeping.values()) other.frames = other.frames.filter((p) => p !== pid)
+      try {
+        killProcess(pid)
+      } catch {
+        // Gone with its page.
+      }
+    }
+  }
+  // Puts pages to sleep, on the user's word in Tessel's window: the page's
+  // process is ended, which gives its memory back; the page keeps its
+  // address, its history and its sign-ins (they are the session's), and its
+  // pane says it is asleep, with Wake (a reload, which starts a new process).
+  // What it had not saved (a form being filled, a game) is lost: the window
+  // says so. Left awake: a page an agent drives, one where an element is
+  // being picked, one whose process another page that stays awake also runs
+  // in, and with keepAudible a page playing sound.
+  // -> { ok, slept, kept }
+  const MAX_SLEEP = 500
+  const SLEEP_SAID_MS = 5000
+  function sleepPages(ids, { keepAudible = false } = {}) {
+    const res = { ok: true, slept: 0, kept: 0 }
+    const win = getWindow()
+    if (!win || win.isDestroyed() || !Array.isArray(ids)) return res
+    const wanted = []
+    for (const id of new Set(ids.slice(0, MAX_SLEEP))) {
+      const guest = Number.isSafeInteger(id) ? webContents.fromId(id) : null
+      if (!ourPage(win, guest) || typeof guest.forcefullyCrashRenderer !== 'function') continue
+      let own = 0
+      try {
+        if (typeof guest.isCrashed === 'function' && guest.isCrashed()) continue
+        own = guest.getOSProcessId()
+      } catch {
+        continue
+      }
+      if (!(Number.isSafeInteger(own) && own > 0)) continue
+      let audible = false
+      try {
+        audible = keepAudible && typeof guest.isCurrentlyAudible === 'function' && guest.isCurrentlyAudible() === true
+      } catch {
+        audible = false
+      }
+      if (agentControlsPage(guest.id) === true || picking.has(guest.id) || audible) {
+        res.kept++
+        continue
+      }
+      wanted.push({ guest, own, id: guest.id })
+    }
+    if (!wanted.length) return res
+    // A page whose own process something that stays awake runs in too stays
+    // awake; that may keep another one awake in turn.
+    let targets = wanted
+    for (;;) {
+      const { used } = usedBy(win, new Set(targets.map((x) => x.guest)))
+      const next = targets.filter((x) => !used.has(x.own))
+      if (next.length === targets.length) break
+      targets = next
+    }
+    res.kept += wanted.length - targets.length
+    const said = (id, asleep) => send('browser:asleep', { webContentsId: id, asleep })
+    // Said first, to every one: two of them may share a process, which ends once.
+    for (const x of targets) {
+      const had = sleeping.get(x.id)
+      if (had) clearTimeout(had.timer)
+      said(x.id, true)
+      sleeping.set(x.id, {
+        guest: x.guest,
+        frames: pidsOf(x.guest).filter((pid) => pid !== x.own),
+        // Its process never ended after all: no longer said asleep.
+        timer: setTimeout(() => {
+          if (!sleeping.delete(x.id)) return
+          let ended = false
+          try {
+            ended = x.guest.isDestroyed() || x.guest.isCrashed()
+          } catch {
+            ended = true
+          }
+          if (!ended) said(x.id, false)
+        }, SLEEP_SAID_MS)
+      })
+    }
+    for (const x of targets) {
+      try {
+        if (!x.guest.isCrashed()) x.guest.forcefullyCrashRenderer()
+        res.slept++
+      } catch (err) {
+        const s = sleeping.get(x.id)
+        if (s) clearTimeout(s.timer)
+        sleeping.delete(x.id)
+        said(x.id, false)
+        warn(`putting a page to sleep failed: ${err.message}`)
+      }
+    }
+    return res
   }
 
   // A page of the browser in Tessel's window, by its id, for the main
@@ -1036,6 +1231,8 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       guest.openDevTools({ mode: 'detach' })
       return { ok: true }
     })
+    // The Resource Manager's "put to sleep": only on Tessel's window's word.
+    ipcMain.handle('browser:sleepPages', (event, ids, opts) => (fromWindow(event) ? sleepPages(ids, { keepAudible: !!(opts && opts.keepAudible === true) }) : { ok: false, slept: 0, kept: 0 }))
     ipcMain.handle('browser:clearData', (event) => (fromWindow(event) ? clearData() : { ok: false }))
     ipcMain.handle('browser:saveFeedback', (event, text) => (fromWindow(event) ? saveFeedback(text) : { ok: false, code: 'invalid' }))
     // A screenshot Tessel saved, onto the clipboard (paste it anywhere).
@@ -1058,7 +1255,7 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
 
   purgeOldFiles()
 
-  return { downloads, attachToWindow, register, onWillAttach, onDidAttach, guestFor, guestById, pageById, capture, pick, shortcutOf, isScreenshot, browserSession, purgeOldFiles, saveFeedback, clearData, showContextMenu, runMenuItem }
+  return { downloads, attachToWindow, register, onWillAttach, onDidAttach, guestFor, guestById, pageById, capture, pick, shortcutOf, isScreenshot, browserSession, purgeOldFiles, saveFeedback, clearData, showContextMenu, runMenuItem, pageProcesses, sleepPages }
 }
 
 export { shortcutOf }
