@@ -124,7 +124,10 @@
       "codeChecked": "J'ai vérifié le code avec cette personne : c'est le même",
       "trust": "Faire confiance à cette personne : la prochaine fois, elle entre sans demander, avec ces projets et ces droits",
       "more_one": "{{count}} autre demande attend après celle-ci",
-      "more_other": "{{count}} autres demandes attendent après celle-ci"
+      "more_other": "{{count}} autres demandes attendent après celle-ci",
+      "alreadyShared": "Déjà partagé. Pour ne plus le partager, passez par Live Share dans la barre d’outils.",
+      "addHint": "Un projet coché ici s’ajoute à votre partage. Les invités déjà là ne le voient pas, sauf une personne de confiance qui l’avait déjà ; il sera coché d’avance pour les prochaines personnes qui demandent.",
+      "addFailed": "Ce projet n’a pas pu être partagé."
     },
     "closeAsk": {
       "title": "{{name}} veut fermer {{pane}}",

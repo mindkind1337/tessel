@@ -2,7 +2,8 @@
 // What waits for your answer in your Live Share (liveShareWindow.js asks):
 // - someone asks to join: the invitation they used, the verification code
 //   their Tessel shows (a callout, with "I checked it with them"), the
-//   projects they will see as chips (the invitation's ticked; at least one),
+//   projects they will see as chips (the invitation's ticked; at least one;
+//   "Add a project" shares one more of yours from here, ticked for them),
 //   and what they can do: the presets and the rights grid (RightsGrid: Type
 //   in red, it runs commands as you), with the agents they may use under it
 //   (LsAgents). So letting them in is one click; you can change it first.
@@ -22,7 +23,8 @@
 // goes to the one ask it was shown for (its key). Asks come one at a time;
 // how many more wait is said.
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { UserPlus, XCircle, SquareTerminal, ShieldCheck, AlertTriangle, Check } from 'lucide-vue-next'
+import { UserPlus, XCircle, SquareTerminal, ShieldCheck, AlertTriangle, Check, Plus } from 'lucide-vue-next'
+import LsProjectPicker from './liveshare/LsProjectPicker.vue'
 import RightsGrid from './liveshare/RightsGrid.vue'
 import LsAgents from './liveshare/LsAgents.vue'
 import { cleanRights, setRight, withAgents } from '../../../shared/liveShareRights'
@@ -40,6 +42,9 @@ const props = defineProps({
   // The projects you share ({ id, name }): a guest let in sees the ones
   // ticked.
   projects: { type: Array, default: () => [] },
+  // Every project of yours that can be shared (LsProjectPicker's rows), for
+  // "Add a project": one not shared yet can be shared from here.
+  allProjects: { type: Array, default: () => [] },
   // How many more asks wait after this one (shown in turn).
   more: { type: Number, default: 0 },
   // Your agents ([{ id, name, models }]) and the share's agents setting
@@ -50,7 +55,9 @@ const props = defineProps({
 // answer({ key, yes, projects, rights, trust }): for a join, the projects
 // ticked, the rights ticked (with their agents rule), and whether they are
 // trusted from now on. For an open: { key, yes, always }.
-const emit = defineEmits(['answer'])
+// share-project(id, done): share one more project of yours (it is then
+// listed); done(ok) says whether it was shared.
+const emit = defineEmits(['answer', 'share-project'])
 
 const kind = computed(() => (props.ask ? props.ask.kind : null))
 const isJoin = computed(() => kind.value === 'join')
@@ -114,6 +121,43 @@ function toggle(p) {
   else next.add(p.id)
   ticked.value = next
 }
+// "Add a project": the picker over all your projects. One already shared
+// keeps its box (taking a project out of the share is not done from here:
+// other guests may be in it); one ticked is shared, and comes ticked for
+// this guest once it is listed.
+const picking = ref(false)
+const wanted = new Set()
+const sharing = ref(new Set())
+const shareFailed = ref(false)
+const isSharing = (id) => sharing.value.has(id)
+const sharedIds = computed(() => props.projects.map((p) => p.id))
+const isSharedProject = (p) => sharedIds.value.includes(p.id)
+const canAdd = computed(() => isJoin.value && props.allProjects.some((p) => !isSharedProject(p)))
+const alreadySharedText = computed(() => t('liveShare.ask.alreadyShared', 'Already shared. To stop sharing it, use Live Share in the toolbar.'))
+function addProject(id, on) {
+  if (!on || !isJoin.value || sharedIds.value.includes(id) || !props.allProjects.some((p) => p.id === id)) return
+  if (sharing.value.has(id)) return
+  const key = props.ask.key
+  wanted.add(id)
+  sharing.value = new Set([...sharing.value, id])
+  shareFailed.value = false
+  // Not shared after all: it is no longer waited for (shared later by
+  // something else, it comes unticked). An answer for an earlier ask
+  // changes nothing.
+  emit('share-project', id, (ok) => {
+    if (!props.ask || props.ask.key !== key) return
+    const next = new Set(sharing.value)
+    next.delete(id)
+    sharing.value = next
+    if (ok) return
+    wanted.delete(id)
+    shareFailed.value = true
+  })
+}
+function closePicker() {
+  picking.value = false
+  nextTick(() => dialog.value?.focus())
+}
 function toggleRight(id, on) {
   rights.value = setRight(rights.value, id, on)
 }
@@ -165,6 +209,10 @@ function arm() {
 function shown() {
   if (!previousFocus) previousFocus = document.activeElement
   listed = new Set(props.projects.map((p) => p.id))
+  wanted.clear()
+  sharing.value = new Set()
+  shareFailed.value = false
+  picking.value = false
   ticked.value = offered()
   rights.value = cleanRights(props.ask && props.ask.offer ? props.ask.offer.rights : null)
   codeChecked.value = false
@@ -174,8 +222,8 @@ function shown() {
   nextTick(() => dialog.value?.focus())
 }
 // The projects listed changed while it waits: new ones come unticked (the
-// first ones, when there were none, as offered), and the yes waits a moment
-// again.
+// first ones, when there were none, as offered; one you added from here,
+// ticked), and the yes waits a moment again.
 function listChanged() {
   if (!isJoin.value) return
   const first = !listed.size
@@ -184,7 +232,8 @@ function listChanged() {
   for (const p of props.projects) {
     if (listed.has(p.id)) continue
     listed.add(p.id)
-    if (first && offer.has(p.id)) next.add(p.id)
+    if ((first && offer.has(p.id)) || wanted.has(p.id)) next.add(p.id)
+    wanted.delete(p.id)
   }
   ticked.value = next
   arm()
@@ -283,7 +332,13 @@ function trapTab(event) {
                 <Check v-if="ticked.has(p.id)" :size="11" aria-hidden="true" />
                 <span class="ls-ask-chip-name">{{ p.name }}</span>
               </label>
+              <button v-if="canAdd && !picking" type="button" class="ls-ask-add" data-test="ls-ask-add-project" @click="picking = true"><Plus :size="13" aria-hidden="true" /> {{ t('liveShare.projects.add', 'Add a project') }}</button>
             </div>
+            <template v-if="picking && projects.length">
+              <LsProjectPicker class="ls-ask-picker" :projects="allProjects" :selected="sharedIds" :locked="isSharedProject" :locked-title="alreadySharedText" :busy="isSharing" test-key="-ask" @toggle="addProject" @close="closePicker" />
+              <p class="ls-ask-p ls-ask-dim" data-test="ls-ask-add-hint">{{ t('liveShare.ask.addHint', 'A project ticked here joins your share. Guests already in do not see it, except someone you already trusted with it; it comes ticked for the next people who ask.') }}</p>
+              <p v-if="shareFailed" class="ls-ask-p ls-ask-warn" data-test="ls-ask-add-failed">{{ t('liveShare.ask.addFailed', 'That project could not be shared.') }}</p>
+            </template>
             <p v-if="projects.length && !chosen.length" class="ls-ask-p ls-ask-warn" data-test="ls-ask-need-project">{{ t('liveShare.ask.needProject', 'Tick at least one project to allow them in.') }}</p>
             <p v-if="waitingForProjects" class="ls-ask-p ls-ask-dim" data-test="ls-ask-no-projects">
               {{ t('liveShare.ask.noProjects', 'Tessel is still finding the projects you share: wait a moment to allow them in.') }}
@@ -406,6 +461,33 @@ function trapTab(event) {
   gap: 6px;
   max-height: 20vh;
   overflow-y: auto;
+}
+.ls-ask-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px 0 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ls-ask-add:hover {
+  border-style: solid;
+  background: var(--surface-3);
+  color: var(--text-strong);
+}
+.ls-ask-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ls-ask-picker {
+  margin-top: 8px;
+  max-height: 34vh;
 }
 .ls-ask-chip {
   position: relative;

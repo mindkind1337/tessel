@@ -184,6 +184,90 @@ describe('LiveShareAsk: someone asks to join', () => {
     expect(w.emitted('answer')[0][0].projects).toEqual(['ws-1'])
   })
 
+  it('Add a project: one of yours not shared yet is shared from here and comes ticked; one shared keeps its box', async () => {
+    const ALL = [...PROJECTS.map((p) => ({ ...p, ssh: false })), { id: 'ws-9', name: 'police', ssh: false }]
+    const w = mount(LiveShareAsk, { props: { ask: bob, projects: PROJECTS, allProjects: ALL }, attachTo: document.body })
+    await arm()
+    expect(w.find('[data-test="ls-picker"]').exists()).toBe(false)
+    await w.find('[data-test="ls-ask-add-project"]').trigger('click')
+    expect(w.find('[data-test="ls-ask-add-project"]').exists()).toBe(false)
+    // One already shared: its box is ticked and cannot be changed (no unshare from here).
+    const shared = w.find('[data-test="ls-project-ws-1-ask"] input')
+    expect(shared.element.checked).toBe(true)
+    expect(shared.attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="ls-project-ws-1-ask"]').attributes('title')).toBe('Already shared. To stop sharing it, use Live Share in the toolbar.')
+    const box = w.find('[data-test="ls-project-ws-9-ask"] input')
+    box.element.checked = true
+    await box.trigger('change')
+    expect(w.emitted('share-project').map((e) => e[0])).toEqual(['ws-9'])
+    // On its way: its box waits, a second tick asks nothing more.
+    await nextTick()
+    expect(w.find('[data-test="ls-project-ws-9-ask"] input').attributes('disabled')).toBeDefined()
+    // A change forced on a shared one asks nothing either.
+    shared.element.checked = false
+    await shared.trigger('change')
+    expect(w.emitted('share-project').length).toBe(1)
+    expect(w.find('[data-test="ls-ask-add-hint"]').exists()).toBe(true)
+    expect(w.emitted('answer')).toBeUndefined()
+    // Shared now: listed, ticked for this guest, and the yes waits again.
+    await w.setProps({ projects: [...PROJECTS, { id: 'ws-9', name: 'police' }] })
+    expect(boxes(w, 'ls-ask-project-')).toEqual([false, true, false, true])
+    expect(w.find('[data-test="ls-ask-allow"]').attributes('disabled')).toBeDefined()
+    await w.find('[data-test="ls-picker-done"]').trigger('click')
+    expect(w.find('[data-test="ls-picker"]').exists()).toBe(false)
+    await arm()
+    await w.find('[data-test="ls-ask-allow"]').trigger('click')
+    expect(w.emitted('answer')[0][0].projects).toEqual(['ws-2', 'ws-9'])
+    w.unmount()
+  })
+
+  it('Add a project: a share that fails says so and is no longer waited for; another ask starts clean; Escape closes the picker only', async () => {
+    const ALL = [...PROJECTS, { id: 'ws-9', name: 'police' }, { id: 'ws-8', name: 'ps' }]
+    const w = mount(LiveShareAsk, { props: { ask: bob, projects: PROJECTS, allProjects: ALL }, attachTo: document.body })
+    await w.find('[data-test="ls-ask-add-project"]').trigger('click')
+    const tick = async (id) => {
+      const box = w.find(`[data-test="ls-project-${id}-ask"] input`)
+      box.element.checked = true
+      await box.trigger('change')
+    }
+    await tick('ws-9')
+    w.emitted('share-project')[0][1](false)
+    await nextTick()
+    expect(w.find('[data-test="ls-ask-add-failed"]').text()).toBe('That project could not be shared.')
+    expect(w.find('[data-test="ls-project-ws-9-ask"] input').attributes('disabled')).toBeUndefined()
+    // Shared later by something else: not ticked for this guest.
+    await w.setProps({ projects: [...PROJECTS, { id: 'ws-9', name: 'police' }] })
+    expect(boxes(w, 'ls-ask-project-')).toEqual([false, true, false, false])
+    // Asked for this guest, then another ask shows: not ticked for that one.
+    await tick('ws-8')
+    const done = w.emitted('share-project')[1][1]
+    await w.setProps({ ask: { ...bob, key: 'g2', guestId: 'g2', name: 'Eve' } })
+    expect(w.find('[data-test="ls-picker"]').exists()).toBe(false)
+    done(false)
+    await w.setProps({ projects: [...PROJECTS, { id: 'ws-9', name: 'police' }, { id: 'ws-8', name: 'ps' }] })
+    expect(boxes(w, 'ls-ask-project-')).toEqual([false, true, false, false, false])
+    expect(w.find('[data-test="ls-ask-add-failed"]').exists()).toBe(false)
+    await w.setProps({ allProjects: [...ALL, { id: 'ws-7', name: 'x' }] })
+    await w.find('[data-test="ls-ask-add-project"]').trigger('click')
+    await w.find('[data-test="ls-picker-search"]').trigger('keydown', { key: 'Escape' })
+    expect(w.find('[data-test="ls-picker"]').exists()).toBe(false)
+    expect(w.emitted('answer')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('Add a project: not offered when every project of yours is shared, nor for an open or close ask; a project shared by something else stays unticked', async () => {
+    const w = mount(LiveShareAsk, { props: { ask: bob, projects: PROJECTS, allProjects: PROJECTS } })
+    expect(w.find('[data-test="ls-ask-add-project"]').exists()).toBe(false)
+    await w.setProps({ allProjects: [...PROJECTS, { id: 'ws-9', name: 'police' }] })
+    expect(w.find('[data-test="ls-ask-add-project"]').exists()).toBe(true)
+    await w.setProps({ projects: [...PROJECTS, { id: 'ws-9', name: 'police' }] })
+    expect(boxes(w, 'ls-ask-project-')).toEqual([false, true, false, false])
+    await w.setProps({ ask: { kind: 'close', key: 'c1', name: 'Bob', paneName: 'x', detail: 'd' }, allProjects: [...PROJECTS, { id: 'ws-8', name: 'ps' }] })
+    expect(w.find('[data-test="ls-ask-add-project"]').exists()).toBe(false)
+    await w.setProps({ ask: { kind: 'open', key: 'o1', name: 'Bob', spec: {}, projectName: 'site', agentName: '' } })
+    expect(w.find('[data-test="ls-ask-add-project"]').exists()).toBe(false)
+  })
+
   it('no project listed yet (a share taken back after a restart): Allow waits, and says why', async () => {
     const w = mount(LiveShareAsk, { props: { ask: bob, projects: [] } })
     await arm()

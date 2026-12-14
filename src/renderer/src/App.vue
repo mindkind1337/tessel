@@ -3109,6 +3109,13 @@ const liveShareOpen = ref(false)
 const liveShareAt = reactive({ tab: 'share', section: 'overview', project: null })
 // The projects you can share (a Live Share project is someone else's).
 const shareableProjects = computed(() => workspaces.value.filter((w) => !w.liveShare).map((w) => ({ id: w.id, name: w.name, noFiles: !w.remote && !(typeof w.cwd === 'string' && w.cwd), ssh: !!w.remote, host: w.remote ? remoteHostLabel(w.remote.hostId) : '', sshPath: w.remote && typeof w.remote.path === 'string' ? w.remote.path : '' })))
+// "Add a project" on a join ask: shared now; the card is told how it went.
+function shareFromAsk(id, done) {
+  Promise.resolve(liveShare.setShared(id, true)).then(
+    (ok) => typeof done === 'function' && done(!!ok),
+    () => typeof done === 'function' && done(false)
+  )
+}
 // The projects you share, by name (a guest asking to join gets the ones you tick).
 const sharedProjectList = computed(() => liveShare.sharedWss().map((w) => ({ id: w.id, name: w.name })))
 // What the sidebar's project menus need: Share in / Remove from Live Share.
@@ -15845,9 +15852,11 @@ onBeforeUnmount(() => {
       :ask="liveShare.state.asks[0] || null"
       :more="Math.max(0, liveShare.state.asks.length - 1)"
       :projects="sharedProjectList"
+      :all-projects="shareableProjects"
       :agents="liveShare.state.host.agents || []"
       :share-rule="(liveShare.state.host.settings && liveShare.state.host.settings.agents) || null"
       @answer="liveShare.answerAsk"
+      @share-project="shareFromAsk"
     />
 
     <CookieImportDialog

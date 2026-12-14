@@ -564,6 +564,8 @@ like VS Code Live Share:
 - **Share** (people icon in the toolbar): pick the project to share and send
   the invite code. Each guest waits until you click **Allow**; both of you see
   the same six-digit code, so you can check who it is.
+  That request lists the projects you share, the invitation's ticked;
+  **Add a project** there shares one more of yours and ticks it for them.
   The Share window is one page, like a document's Share dialog: who asks to
   come in (always on top), the projects you share and only those (**Add a
   project** opens a search over all your projects, grouped by computer and SSH
