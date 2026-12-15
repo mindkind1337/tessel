@@ -22,6 +22,17 @@ import { connectSsh, KEEPALIVE_INTERVAL_MS, KEEPALIVE_COUNT_MAX } from './sshCon
 
 export const IDLE_CLOSE_MS = 5 * 60 * 1000
 export const RETRY_DELAYS_MS = [2000, 5000]
+// A host that did not answer (the network, a timeout, its name not found)
+// is not asked again for this long: 15 panes of a project, each with its
+// steps (the agent check, tmux, the tools), then fail at once with the same
+// words instead of each waiting through another round of tries, and the host
+// gets one round of connections, not dozens.
+export const DOWN_MS = 20 * 1000
+// That answer is not instant: a pane's failure always came after a round on
+// the network, and what starts a pane counts on it (the pane is registered
+// before it ends, the host's state says the error after it).
+export const DOWN_ANSWER_MS = 1000
+const DOWN_CODES = new Set(['network', 'timeout', 'dns'])
 export const CREDENTIALS_MAX_AGE_MS = 8 * 60 * 60 * 1000
 const MAX_CONNECTIONS_PER_HOST = 4
 
@@ -87,7 +98,9 @@ export function createSshManager({
   retryDelays = RETRY_DELAYS_MS,
   hasShells = () => false, // (hostId) -> a terminal on it may still reconnect
   now = () => Date.now(),
-  credentialsMaxAgeMs = CREDENTIALS_MAX_AGE_MS
+  credentialsMaxAgeMs = CREDENTIALS_MAX_AGE_MS,
+  downMs = DOWN_MS,
+  downAnswerMs = DOWN_ANSWER_MS
 } = {}) {
   const entries = new Map() // hostId\nendpoint -> entry
   const creds = new Map() // hostId\nendpoint -> { password, passphrases }
@@ -126,7 +139,7 @@ export function createSshManager({
     const key = `${hostId}\n${endpointOf(spec)}`
     let e = entries.get(key)
     if (!e) {
-      e = { key, hostId, spec, conns: [], connecting: null, idleTimer: null, generation: 0 }
+      e = { key, hostId, spec, conns: [], connecting: null, idleTimer: null, generation: 0, down: null }
       entries.set(key, e)
     }
     // A host edited meanwhile (same endpoint): the next connection uses it.
@@ -281,11 +294,25 @@ export function createSshManager({
     if (e.idleTimer && e.idleTimer.unref) e.idleTimer.unref()
   }
 
-  // A connected connection for this host (connecting if needed).
-  function ensure(e) {
+  // A connected connection for this host (connecting if needed). A host
+  // that just did not answer says so again at once (downMs), unless fresh:
+  // the user's own test, and a terminal coming back after a lost link (its
+  // tries are already spaced out, and must each really try).
+  function ensure(e, fresh = false) {
     const live = liveConns(e)
     if (live.length) return Promise.resolve(live[0])
     if (!e.connecting) {
+      if (!fresh && e.down && now() < e.down.until) {
+        const { err } = e.down
+        return new Promise((_resolve, reject) => {
+          timers.setTimeout(() => {
+            // Said again: a pane started meanwhile must not leave the host as "connecting".
+            if (hostStatus(e.hostId) === null) setState(e.hostId, { status: 'error', code: err.code, params: err.params || {} })
+            reject(err)
+          }, downAnswerMs)
+        })
+      }
+      e.down = null
       const generation = e.generation
       setState(e.hostId, { status: 'connecting' })
       e.connecting = connectWithRetry(e)
@@ -303,6 +330,7 @@ export function createSshManager({
         })
         .catch((err) => {
           const code = (err && err.code) || 'failed'
+          if (downMs > 0 && DOWN_CODES.has(code) && generation === e.generation) e.down = { err, until: now() + downMs }
           // (This attempt is still "connecting" here: only another live
           // connection to the host keeps it from showing the failure.)
           if (hostStatus(e.hostId) !== 'connected') {
@@ -453,7 +481,7 @@ export function createSshManager({
     const lane = opts.onlyLive === true
     const yields = lane && opts.keep !== true
     if (lane && !liveConns(e).length) throw channelError('not connected')
-    await ensure(e)
+    await ensure(e, opts.fresh === true)
     const tried = new Set()
     let lastErr = null
     for (;;) {
@@ -497,9 +525,9 @@ export function createSshManager({
   }
 
   // Signed in (a connection test). -> Promise<void>
-  async function connectHost(hostId, spec) {
+  async function connectHost(hostId, spec, { fresh = false } = {}) {
     const e = entryFor(hostId, spec)
-    await ensure(e)
+    await ensure(e, fresh)
     armIdle(e)
   }
 

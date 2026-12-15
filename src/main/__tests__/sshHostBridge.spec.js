@@ -10,6 +10,7 @@ import os from 'os'
 import { join } from 'path'
 import { createSshHostBridge, validateSpec, FILES_COMMAND, CONNECT_COMMAND, TMUX_PROBE, OWN_TMUX, tmuxCommand, tmuxKillCommand, tmuxSessionName, parseTmuxVersion, parseTmuxProbe } from '../ssh/sshHostBridge'
 import ssh2 from 'ssh2'
+import { connectSsh, sshError } from '../ssh/sshConnection'
 import { startSshServer, makeKey } from './fixtures/sshServer'
 
 const PASSWORD = 'correct horse battery staple'
@@ -141,6 +142,35 @@ function terminal(extra = {}) {
 }
 
 describe('one connection per host', () => {
+  it('a host that stopped answering: a terminal coming back really tries each time, the user’s test too; a new pane is told from the last try', async () => {
+    let calls = 0
+    let down = false
+    const connect = async (o) => {
+      calls++
+      if (down) throw sshError('network', { host: 'box', port: 22, detail: 'ETIMEDOUT' }, true)
+      return connectSsh(o)
+    }
+    const sock = makeBridge({ managerOptions: { connect, retryDelays: [], downAnswerMs: 5 } })
+    const { out } = terminal()
+    await until(() => out.text.includes('welcome'))
+    expect(calls).toBe(1)
+    down = true
+    server.dropClients()
+    await until(() => out.exit, 10000, 'gave up')
+    expect(out.text).toContain('GAVE UP')
+    // One real try per step of its ladder (3 here), none answered from memory.
+    expect(calls).toBe(4)
+    // A new pane right after: no try, it ends with the same reason.
+    const again = terminal()
+    await until(() => again.out.exit)
+    expect(calls).toBe(4)
+    // The user's own test: a real try, each time.
+    for (const cid of ['a'.repeat(24), 'b'.repeat(24)]) bridge.handle(sock, { op: 'ssh-connect', cid, hostId: 'h1', spec: spec() }, () => {})
+    await until(() => sock.msgs().filter((m) => m.op === 'ssh-connected').length === 2)
+    expect(calls).toBeGreaterThanOrEqual(5)
+    expect(sock.msgs().filter((m) => m.op === 'ssh-connected').every((m) => m.ok === false && m.fail === 'network')).toBe(true)
+  }, 30000)
+
   it('a kept channel runs tessel-host’s connect command itself (keep + command); any other string gets the Files shell', async () => {
     const sock = makeBridge()
     const { out } = terminal()

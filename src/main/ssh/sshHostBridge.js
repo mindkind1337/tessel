@@ -513,7 +513,7 @@ export function createSshHostBridge({
     // reconnect a probe that cannot run is the connection's problem: it goes
     // through the reconnect ladder like the shell itself.
     const hasTmux = (isReconnect) =>
-      runExec(TMUX_PROBE, TMUX_PROBE_TIMEOUT_MS).then(
+      runExec(TMUX_PROBE, TMUX_PROBE_TIMEOUT_MS, isReconnect ? { fresh: true } : {}).then(
         ({ code, stdout }) => (code === 0 ? parseTmuxProbe(stdout) : false),
         (err) => {
           if (isReconnect) throw err
@@ -546,9 +546,9 @@ export function createSshHostBridge({
     // An agent's pane: signed in first (a failure ends the pane as for any
     // terminal), then the socket bound and the env file written (or not,
     // after agentBindWaitMs).
-    function agentReady() {
+    function agentReady(fresh) {
       if (!agent) return Promise.resolve()
-      return manager.connectHost(hostId, spec).then(
+      return manager.connectHost(hostId, spec, { fresh }).then(
         () =>
           new Promise((resolve) => {
             const t = timers.setTimeout(resolve, agentBindWaitMs)
@@ -563,8 +563,10 @@ export function createSshHostBridge({
       )
     }
 
+    // A reconnect after a lost link really tries each time (its tries are
+    // spaced out): never answered from the last failure.
     function open(isReconnect) {
-      agentReady()
+      agentReady(!!isReconnect)
         .then(() => (persistent && !killed && !exited ? hasTmux(isReconnect) : false))
         .then((tmux) => {
           if (killed || exited) return { stream: null }
@@ -572,7 +574,7 @@ export function createSshHostBridge({
           // shell that ran in tmux); any other open starts fresh.
           const command = commandFor(tmux, isReconnect && inTmux)
           const asked = { ...pty, cols: size.cols, rows: size.rows }
-          const opts = command ? { command, pty: asked } : { pty: asked }
+          const opts = command ? { command, pty: asked, fresh: !!isReconnect } : { pty: asked, fresh: !!isReconnect }
           return manager.open(hostId, spec, command ? 'exec' : 'shell', opts).then((res) => ({ ...res, asked, useTmux: !!tmux, tmuxBin: tmux ? tmux.bin : 'tmux' }))
         })
         .then((res) => {
@@ -777,7 +779,8 @@ export function createSshHostBridge({
           return true
         }
         reply({ ok: true })
-        manager.connectHost(hostId, spec).then(
+        // The user's own test: always a real try.
+        manager.connectHost(hostId, spec, { fresh: true }).then(
           () => sendTo(sock, { op: 'ssh-connected', cid, ok: true }),
           (err) => sendTo(sock, { op: 'ssh-connected', cid, ok: false, fail: (err && err.code) || 'failed', params: (err && err.params) || {} })
         )

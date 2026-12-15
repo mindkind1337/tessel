@@ -152,6 +152,9 @@ working on Tessel itself (see [Build from source](#build-from-source)).
 
 - Hosts from `~/.ssh/config` or Settings → SSH Hosts; one shared connection per
   host for terminals, files and git, the password asked once.
+  A host that does not answer is tried once, then says so at once for the
+  next 20 seconds: the other panes of its projects fail right away with the
+  same reason instead of each waiting through its own tries.
 - **Agents run on the host**: Claude Code, Codex and Antigravity start on the
   server, in the project's folder, with **all of Tessel's tools** (team, task
   board, browser, terminals, connectors) through a small helper Tessel puts in
