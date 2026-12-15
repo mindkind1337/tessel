@@ -71,8 +71,13 @@ function writeAtomic(file, data) {
 export function publishTeamTasks({ dir, teamId, board, tasks } = {}) {
   const root = teamRoot(dir, teamId, board)
   if (!root || !Array.isArray(tasks)) return { ok: false, error: 'Invalid team location.' }
-  // A team's folder is made by its channel; a workspace board's here.
-  if (board != null) fs.mkdirSync(root, { recursive: true })
+  // A team's folder is made by its channel; a workspace board's here. A
+  // project whose folder is gone (its drive unplugged) has no board to
+  // write: said without an error, since the window asks again every second.
+  if (board != null) {
+    if (!fs.existsSync(dir)) return { ok: false, error: 'The project folder is not there.', missing: true }
+    fs.mkdirSync(root, { recursive: true })
+  }
   else if (!fs.existsSync(root)) return { ok: true, changed: false }
   const clean = tasks
     .filter((t) => t && ID_RE.test(String(t.id)) && typeof t.title === 'string' && TASK_COLUMNS.includes(t.column))

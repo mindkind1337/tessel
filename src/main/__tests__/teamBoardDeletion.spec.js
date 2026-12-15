@@ -52,6 +52,15 @@ describe('a deleted card on the saved board', () => {
   })
 })
 
+describe('a project whose folder is gone', () => {
+  it('publishes nothing and does not throw (a drive unplugged)', () => {
+    const gone = join(os.tmpdir(), 'tessel-no-such-drive-' + process.pid, 'project')
+    const r = publishTeamTasks({ dir: gone, board: 'ws-1-1', tasks: [{ id: 'task-1', title: 'A', column: 'todo' }] })
+    expect(r).toEqual({ ok: false, error: 'The project folder is not there.', missing: true })
+    expect(fs.existsSync(gone)).toBe(false)
+  })
+})
+
 describe('forgetPublishedTasks', () => {
   let dir
   beforeEach(() => {
