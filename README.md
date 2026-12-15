@@ -601,6 +601,13 @@ like VS Code Live Share:
 - Guests never see a repository's own folder, its config or its hooks: `.git`,
   or a bare repository kept in the project under any name, on this PC or an
   SSH host. They can't make one either.
+- **Your own Cloudflare tunnel** (optional): a share normally gets a new
+  `trycloudflare.com` address from Cloudflare at each start, which Cloudflare
+  limits. With a tunnel of your own Cloudflare account (`cloudflared tunnel
+  login`, `create`, `route dns`), the share keeps one address of yours, such
+  as `live.example.com`: say it in `liveshare-own-tunnel.json` in Tessel's
+  data folder (`hostname`, `tunnel`: its id, `credentials`: its `.json`
+  file). Without that file nothing changes.
 - Guests **Join** from the same window by pasting the code. A code works for
   an hour; **New code** makes another.
 - It goes through a free Cloudflare tunnel (no account; Tessel downloads

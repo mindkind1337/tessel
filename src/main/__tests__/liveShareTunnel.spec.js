@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { EventEmitter } from 'events'
-import { parseTunnelAddress, ensureCloudflared, startTunnel, tunnelEnv, endLeftoverTunnel, tunnelState, stopTunnelPid, stopTunnelLater, processState, readTunnelPid, readTunnelPids } from '../liveShare/shareTunnel'
+import { parseTunnelAddress, ensureCloudflared, startTunnel, readOwnTunnel, ownTunnelFile, ownTunnelConfig, tunnelEnv, endLeftoverTunnel, tunnelState, stopTunnelPid, stopTunnelLater, processState, readTunnelPid, readTunnelPids } from '../liveShare/shareTunnel'
 
 const boxLine = (url) => JSON.stringify({ level: 'info', message: `|  ${url}                                |` })
 
@@ -208,5 +208,91 @@ describe('Live Share tunnel: round 5', () => {
     expect(await endLeftoverTunnel(dir, { queryState: async () => 'ours', kill: (p) => killed.push(p) })).toBe(true)
     expect(killed).toEqual([4242])
     expect(readTunnelPids(dir)).toEqual([])
+  })
+})
+
+describe('Live Share tunnel: the user’s own Cloudflare tunnel', () => {
+  let dir
+  afterEach(() => dir && fs.rmSync(dir, { recursive: true, force: true }))
+  const ID = '67fbec72-4825-4cb2-bf03-9af17c6a9535'
+  const setUp = (over = {}) => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'tessel-own-'))
+    const credentials = join(dir, 'creds.json')
+    fs.writeFileSync(credentials, '{}')
+    const said = { hostname: 'Live.Example.com', tunnel: ID, credentials, ...over }
+    fs.writeFileSync(ownTunnelFile(dir), JSON.stringify(said))
+    return credentials
+  }
+
+  it('is read from its file: a host name, the tunnel’s id and its credentials file', () => {
+    const credentials = setUp()
+    expect(readOwnTunnel(dir)).toEqual({ hostname: 'live.example.com', tunnel: ID, credentials })
+  })
+
+  it('no file, or one that says any of them wrong: none (a quick tunnel is used)', () => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), 'tessel-own-'))
+    expect(readOwnTunnel(dir)).toBe(null)
+    fs.writeFileSync(ownTunnelFile(dir), 'not json')
+    expect(readOwnTunnel(dir)).toBe(null)
+    fs.rmSync(dir, { recursive: true, force: true })
+    const bad = [
+      { hostname: 'localhost' },
+      { hostname: 'a b.example.com' },
+      { hostname: 'x.example.com\n  - service: http://evil' },
+      { hostname: 'x.example.com:8443' },
+      { hostname: 'https://x.example.com' },
+      { hostname: 'a-b-c.trycloudflare.com' },
+      { hostname: '-x.example.com' },
+      { tunnel: 'my-tunnel' },
+      { tunnel: ID + '\ncredentials-file: C:/other' },
+      { credentials: 'creds.json' },
+      { credentials: join(os.tmpdir(), 'tessel-no-such-file.json') },
+      { credentials: 42 }
+    ]
+    for (const over of bad) {
+      setUp(over)
+      expect(readOwnTunnel(dir), JSON.stringify(over)).toBe(null)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+    dir = null
+  })
+
+  it('its config sends that one host name to the share’s port and refuses the rest; a Windows path stays one YAML string', () => {
+    const text = ownTunnelConfig({ hostname: 'live.example.com', tunnel: ID, credentials: 'C:\\Users\\me\\.cloudflared\\x y.json' }, 4567)
+    expect(text.split('\n')).toEqual([
+      `tunnel: ${ID}`,
+      'credentials-file: "C:\\\\Users\\\\me\\\\.cloudflared\\\\x y.json"',
+      'ingress:',
+      '  - hostname: live.example.com',
+      '    service: http://127.0.0.1:4567',
+      '  - service: http_status:404',
+      ''
+    ])
+  })
+
+  it('runs that tunnel (no quick tunnel asked), and is ready at its own address once it is connected', async () => {
+    setUp()
+    const { spawnImpl, made } = fakeSpawn((child, write) => {
+      write([JSON.stringify({ level: 'info', message: 'Starting tunnel' })])
+      setTimeout(() => write([JSON.stringify({ level: 'info', message: 'Registered tunnel connection' })]), 30)
+    })
+    const t = await startTunnel({ exe: 'cloudflared.exe', port: 4567, dataDir: dir, spawnImpl, timeoutMs: 5000 })
+    expect(t.url).toBe('wss://live.example.com/')
+    const args = made.child.args
+    expect(args.at(-1)).toBe('run')
+    expect(args).not.toContain('--url')
+    const config = args[args.indexOf('--config') + 1]
+    expect(config.endsWith('cloudflared-own.yml')).toBe(true)
+    expect(fs.readFileSync(config, 'utf8')).toContain('service: http://127.0.0.1:4567')
+    t.stop()
+    expect(made.child.killed).toBe(true)
+  })
+
+  it('an address in its log is not taken for the share’s: only its own host name is', async () => {
+    setUp()
+    const { spawnImpl } = fakeSpawn((child, write) => write([boxLine('https://a-b-c-d.trycloudflare.com'), JSON.stringify({ message: 'Registered tunnel connection' })]))
+    const t = await startTunnel({ exe: 'cloudflared.exe', port: 1, dataDir: dir, spawnImpl, timeoutMs: 5000 })
+    expect(t.url).toBe('wss://live.example.com/')
+    t.stop()
   })
 })

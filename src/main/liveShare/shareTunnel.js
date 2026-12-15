@@ -12,7 +12,7 @@
 // Tessel), so a restart of Tessel does not stop it: the next Tessel takes the
 // same tunnel back (liveShare.js resume), and the invite code stays the same.
 import fs from 'fs'
-import { join } from 'path'
+import { join, isAbsolute } from 'path'
 import { spawn, spawnSync, execFile } from 'child_process'
 import crypto from 'crypto'
 import WebSocket from 'ws'
@@ -367,22 +367,60 @@ export async function stopTunnelPid(dataDir, pid, { queryState, kill = (p) => pr
   return stopped
 }
 
-// Starts a quick tunnel to 127.0.0.1:port. Resolves { url, stop, pid } once
-// Cloudflare gave the address; onExit(code) is called if it stops by itself
-// (while this Tessel runs).
-export function startTunnel({ exe, port, dataDir, spawnImpl = spawn, onExit, timeoutMs = START_TIMEOUT_MS, env = tunnelEnv() }) {
+// A tunnel of the user's own Cloudflare account (a named tunnel), instead of
+// a quick tunnel: an address of theirs that never changes, and none of the
+// limits Cloudflare puts on account-less tunnels (a day of quick tunnels
+// refused with 429, or given an address that never resolved, 2026-12-15).
+// Set up once with cloudflared (tunnel login, create, route dns), then said
+// in <dataDir>/liveshare-own-tunnel.json:
+//   { "hostname": "live.example.com", "tunnel": "<its id>", "credentials": "<its .json file>" }
+// The credentials file is cloudflared's own, read by cloudflared only: Tessel
+// never opens it. -> { hostname, tunnel, credentials } or null (no file, or
+// one that does not say all three as they must be: a quick tunnel is used).
+const OWN_HOST_RE = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+const OWN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const ownTunnelFile = (dataDir) => join(dataDir, 'liveshare-own-tunnel.json')
+export function readOwnTunnel(dataDir) {
+  let raw
+  try {
+    raw = JSON.parse(fs.readFileSync(ownTunnelFile(dataDir), 'utf8'))
+  } catch {
+    return null
+  }
+  if (!raw || typeof raw !== 'object') return null
+  const hostname = typeof raw.hostname === 'string' ? raw.hostname.trim().toLowerCase() : ''
+  const tunnel = typeof raw.tunnel === 'string' ? raw.tunnel.trim().toLowerCase() : ''
+  const credentials = typeof raw.credentials === 'string' ? raw.credentials : ''
+  if (!OWN_HOST_RE.test(hostname) || hostname.endsWith('.trycloudflare.com') || !OWN_ID_RE.test(tunnel)) return null
+  if (!isAbsolute(credentials) || /[\u0000-\u001f]/.test(credentials) || !fs.existsSync(credentials)) return null
+  return { hostname, tunnel, credentials }
+}
+// cloudflared's config for it: that tunnel, its one hostname sent to the
+// share's port, anything else refused. (A JSON string is a YAML string.)
+export function ownTunnelConfig(own, port) {
+  return [`tunnel: ${own.tunnel}`, `credentials-file: ${JSON.stringify(own.credentials)}`, 'ingress:', `  - hostname: ${own.hostname}`, `    service: http://127.0.0.1:${port}`, '  - service: http_status:404', ''].join('\n')
+}
+
+// Starts a tunnel to 127.0.0.1:port: the user's own when one is set up
+// (readOwnTunnel), else a quick tunnel. Resolves { url, stop, pid } once
+// Cloudflare gave the address (a quick tunnel) or the tunnel is connected
+// (the user's own: its address is known); onExit(code) is called if it stops
+// by itself (while this Tessel runs).
+export function startTunnel({ exe, port, dataDir, spawnImpl = spawn, onExit, timeoutMs = START_TIMEOUT_MS, env = tunnelEnv(), own = readOwnTunnel(dataDir) }) {
   // An empty config of its own: a quick tunnel refuses to start when the
   // user's ~/.cloudflared/config.yml exists (a named tunnel of theirs).
-  const config = join(dataDir, 'bin', 'cloudflared-quick.yml')
+  const config = join(dataDir, 'bin', own ? 'cloudflared-own.yml' : 'cloudflared-quick.yml')
   const log = logFile(dataDir)
   try {
     fs.mkdirSync(join(dataDir, 'bin'), { recursive: true })
-    fs.writeFileSync(config, '')
+    fs.writeFileSync(config, own ? ownTunnelConfig(own, port) : '')
     fs.rmSync(log, { force: true })
   } catch {
     /* cloudflared then reports what is wrong */
   }
-  const args = ['tunnel', '--no-autoupdate', '--config', config, '--logfile', log, '--management-diagnostics=false', '--url', `http://127.0.0.1:${port}`]
+  const args = own
+    ? ['tunnel', '--no-autoupdate', '--config', config, '--logfile', log, '--management-diagnostics=false', 'run']
+    : ['tunnel', '--no-autoupdate', '--config', config, '--logfile', log, '--management-diagnostics=false', '--url', `http://127.0.0.1:${port}`]
   return new Promise((resolve, reject) => {
     let child
     try {
@@ -442,7 +480,7 @@ export function startTunnel({ exe, port, dataDir, spawnImpl = spawn, onExit, tim
       } catch {
         return
       }
-      const url = parseTunnelAddress(text)
+      const url = own ? (text.includes('Registered tunnel connection') ? `wss://${own.hostname}/` : null) : parseTunnelAddress(text)
       if (!url) return
       finish()
       resolve({ url, stop, pid: child.pid })
