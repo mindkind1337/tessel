@@ -8,7 +8,8 @@
 // Live Share), top to bottom: the status while the share runs
 // (liveshare/LsStatus.vue: since when, Stop sharing); who asks to come in (a
 // band, on every page: Let in…, Refuse); the projects shared, and only
-// those (chips with a cross; Add a project opens a picker with a search
+// those (a row each: who has access to it, LsProjectPeople.vue, and a cross
+// to stop sharing it; Add a project opens a picker with a search
 // over all of yours, LsProjectPicker.vue); the people with access
 // (LsPeople.vue: one row and one access menu each; a click opens that
 // person's page, LsPersonPage.vue); the invitation (its code, Copy, what
@@ -34,6 +35,7 @@ import { shownRights, presetRights, rightsPreset, presetLabel, presetHint } from
 import LsInvitations from './liveshare/LsInvitations.vue'
 import LsPeople from './liveshare/LsPeople.vue'
 import LsPersonPage from './liveshare/LsPersonPage.vue'
+import LsProjectPeople from './liveshare/LsProjectPeople.vue'
 import LsProjectPicker from './liveshare/LsProjectPicker.vue'
 import LsAvatars from './liveshare/LsAvatars.vue'
 import LsStatus from './liveshare/LsStatus.vue'
@@ -627,12 +629,15 @@ function tabKeys(event, list, current, set) {
               {{ sharing || preparing ? t('liveShare.share.projectsSharedTitle', 'Projects you share') : t('liveShare.share.projects', 'Projects to share') }}
               <span v-if="sharedList.length" class="ls-count">{{ sharedList.length }}</span>
             </div>
-            <div class="ls-chips">
-              <span v-for="p in sharedList" :key="p.id" class="ls-chip" :data-test="'ls-chip-' + p.id">
-                <span class="ls-chip-name" :title="p.name">{{ p.name }}</span>
-                <span v-if="p.noFiles" class="ls-chip-tag" :title="t('liveShare.share.noFiles', 'It has no folder on this computer: guests see its terminals and agents, not its files.')">{{ t('liveShare.share.terminalsOnly', 'Terminals only') }}</span>
-                <span v-else-if="p.ssh && sshBroad(p)" class="ls-chip-tag" :title="t('liveShare.share.sshBroad', 'This SSH folder is too broad to share its files (the server’s root, a home or system folder): guests get its terminals and agents only. Choose a project folder inside it to share files.')">{{ t('liveShare.share.sshBroadTag', 'SSH, no files') }}</span>
-                <span v-else-if="p.ssh" class="ls-chip-tag" :title="t('liveShare.share.sshFiles', 'Guests can read this project’s files on the server (through your connection to it, while it is connected) and save them with the edit right. Secret and git-ignored files stay hidden unless you turn that off. Changes are not shared.')">{{ t('liveShare.share.sshTag', 'SSH') }}</span>
+            <ul v-if="sharedList.length" class="ls-plist">
+              <li v-for="p in sharedList" :key="p.id" class="ls-prow">
+                <span class="ls-chip" :data-test="'ls-chip-' + p.id">
+                  <span class="ls-chip-name" :title="p.name">{{ p.name }}</span>
+                  <span v-if="p.noFiles" class="ls-chip-tag" :title="t('liveShare.share.noFiles', 'It has no folder on this computer: guests see its terminals and agents, not its files.')">{{ t('liveShare.share.terminalsOnly', 'Terminals only') }}</span>
+                  <span v-else-if="p.ssh && sshBroad(p)" class="ls-chip-tag" :title="t('liveShare.share.sshBroad', 'This SSH folder is too broad to share its files (the server’s root, a home or system folder): guests get its terminals and agents only. Choose a project folder inside it to share files.')">{{ t('liveShare.share.sshBroadTag', 'SSH, no files') }}</span>
+                  <span v-else-if="p.ssh" class="ls-chip-tag" :title="t('liveShare.share.sshFiles', 'Guests can read this project’s files on the server (through your connection to it, while it is connected) and save them with the edit right. Secret and git-ignored files stay hidden unless you turn that off. Changes are not shared.')">{{ t('liveShare.share.sshTag', 'SSH') }}</span>
+                </span>
+                <LsProjectPeople :project-id="p.id" />
                 <button
                   type="button"
                   class="ls-chip-x"
@@ -644,9 +649,9 @@ function tabKeys(event, list, current, set) {
                 >
                   <X :size="12" aria-hidden="true" />
                 </button>
-              </span>
-              <button v-if="!picking && projects.length" type="button" class="ls-chip-add" data-test="ls-add-project" @click="picking = true"><Plus :size="13" aria-hidden="true" /> {{ t('liveShare.projects.add', 'Add a project') }}</button>
-            </div>
+              </li>
+            </ul>
+            <button v-if="!picking && projects.length" type="button" class="ls-chip-add" data-test="ls-add-project" @click="picking = true"><Plus :size="13" aria-hidden="true" /> {{ t('liveShare.projects.add', 'Add a project') }}</button>
             <p v-if="!projects.length" class="ls-empty">{{ t('liveShare.share.noProject', 'No project to share') }}</p>
             <p v-else-if="!projectIds.length && !sharing && !preparing" class="ls-hint" data-test="ls-need-project">{{ t('liveShare.share.needProject', 'Tick at least one project.') }}</p>
             <LsProjectPicker
@@ -1355,22 +1360,39 @@ fieldset.ls-block > legend.ls-block-title {
   font-size: 11.5px;
 }
 /* A shared project: its name, a small tag, a cross. */
+/* The shared projects, one row each: its name, who has access, a cross. */
+.ls-plist {
+  max-height: 300px;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  list-style: none;
+}
+.ls-prow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+}
+.ls-prow + .ls-prow {
+  border-top: 1px solid var(--border);
+}
 .ls-chip {
-  display: inline-flex;
+  display: flex;
+  flex: 0 0 34%;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-strong));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  min-width: 0;
   color: var(--text-strong);
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 .ls-chip-name {
   min-width: 0;
-  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1379,6 +1401,7 @@ fieldset.ls-block > legend.ls-block-title {
   flex: none;
   color: var(--text-dim);
   font-size: 10.5px;
+  font-weight: 400;
 }
 .ls-chip-x {
   display: grid;
@@ -1408,6 +1431,8 @@ fieldset.ls-block > legend.ls-block-title {
 }
 .ls-chip-add {
   display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
   align-items: center;
   gap: 5px;
   height: 26px;

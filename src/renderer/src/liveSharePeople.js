@@ -17,6 +17,9 @@ export function peopleRows(host) {
   return out
 }
 
+// The people with access to a project (not who still waits for your answer).
+export const peopleWithProject = (host, projectId) => peopleRows(host).filter((r) => r.kind !== 'waiting' && (r.projects || []).includes(projectId))
+
 // Their trusted entry (t-…): a trusted row's own id, or the one a trusted
 // guest's connection carries (rename and stop trusting go to it).
 export const trustIdOf = (r) => (r.kind === 'trusted' ? r.id : r.trusted ? r.trustId || null : null)

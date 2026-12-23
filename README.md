@@ -572,11 +572,13 @@ like VS Code Live Share:
   The Share window is one page, like a document's Share dialog: who asks to
   come in (always on top), the projects you share and only those (**Add a
   project** opens a search over all your projects, grouped by computer and SSH
-  host), the people with access, each with one access menu (View only,
+  host), each with the names of the people who have access to it and what they
+  can do, the people with access, each with one access menu (View only,
   Collaborate, Full control, Remove access), and the invitation (its code,
   Copy, what people who join can do, how long it works). A click on a person
   opens their page: the invitation code to send them (**New invitation for…**
-  makes one of their own: one use, a day), projects, rights, agents, Trust.
+  makes one of their own: one use, a day), each project with **Has access** or
+  **No access** and who else sees it, rights, agents, Trust.
   Giving **Full control**
   is always asked first, since it lets that person run commands on your PC.
   Other invitations and Settings (the gear) are pages of their own.

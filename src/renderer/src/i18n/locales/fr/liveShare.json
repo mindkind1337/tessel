@@ -34,7 +34,6 @@
       "projects": "Projets à partager",
       "needProject": "Cochez au moins un projet.",
       "lastProject": "Pour arrêter de partager votre dernier projet, utilisez Arrêter le partage.",
-      "seesLabel": "Ce que {{name}} voit",
       "noProject": "Aucun projet à partager",
       "name": "Votre nom (vos invités le voient)",
       "start": "Démarrer le partage",
@@ -398,7 +397,6 @@
       "removed": "{{name}} ne fait plus partie de la session.",
       "empty": "Personne n'est encore entré. Envoyez un code d'invitation : chaque personne attend votre accord.",
       "waitingLabel": "En attente de votre réponse",
-      "sees": "Voit",
       "can": "Peut",
       "trustedHint": "De confiance : ce que vous changez ici est gardé pour la prochaine fois.",
       "removeTitle": "Retirer {{name}} ?",
@@ -459,7 +457,6 @@
       "intro": "Les personnes de confiance entrent sans demander, avec les projets et les droits gardés ici (elles voient ceux que vous partagez à ce moment-là). Faites confiance à quelqu'un depuis Personnes ou quand vous le faites entrer.",
       "empty": "Vous ne faites encore confiance à personne.",
       "nameLabel": "Nom",
-      "projects": "Projets (vus quand ils sont partagés)",
       "noProjects": "Aucun projet dans cette fenêtre.",
       "untrustTitle": "Ne plus faire confiance à {{name}} ?",
       "untrust": "Ne plus faire confiance",
@@ -707,6 +704,15 @@
     "waiting": {
       "one": "Une demande d'accès",
       "many": "{{count}} demandes d'accès"
+    },
+    "projectAccess": {
+      "title": "Projets auxquels {{name}} a accès",
+      "count": "{{n}} sur {{total}} partagés",
+      "yes": "A accès",
+      "no": "Pas d'accès",
+      "notShared": "Pas partagé en ce moment : visible dès que vous le partagez",
+      "also": "Vu aussi par {{names}}",
+      "nobody": "Personne n'y a accès"
     }
   }
 }

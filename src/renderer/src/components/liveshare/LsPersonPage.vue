@@ -1,10 +1,11 @@
 <script setup>
 // Live Share: one person's page (from their row in LsPeople; the dialog
-// shows it with Back). What they see (the shared projects as chips; a
+// shows it with Back). The projects they have access to (LsProjectAccess: a
+// row per shared project, Has access or No access, and who else sees it; a
 // trusted person also keeps projects for later shares: theirs show too, and
 // Add a project… opens the picker over all of this window's), what they may
 // do (presets, then a tile per right), the agents they may use, and Trust /
-// Rename / Stop trusting / Remove. Every chip and tile is a live change; a
+// Rename / Stop trusting / Remove. Every row and tile is a live change; a
 // trusted person's changes are kept for next time. Typing (Full control, or
 // the Type tile) runs commands on this PC: asked first, here. Remove takes
 // a guest out (a trusted one stops being trusted too, unless you untick
@@ -14,13 +15,13 @@
 // day, their projects and rights, never typing: a code can be passed on).
 import { ref, computed, nextTick, inject, watch, onMounted } from 'vue'
 import { ShieldCheck, ShieldOff, UserX, Pencil, Plus, Copy, Check, MessageSquare } from 'lucide-vue-next'
-import ProjectChecks from './ProjectChecks.vue'
+import LsProjectAccess from './LsProjectAccess.vue'
 import RightsGrid from './RightsGrid.vue'
 import LsAgents from './LsAgents.vue'
 import LsAvatars from './LsAvatars.vue'
 import LsProjectPicker from './LsProjectPicker.vue'
 import { personName, invitesOf, inviteName, inviteExpiry, shortCode } from '../../liveShareAccess'
-import { peopleRows, trustIdOf } from '../../liveSharePeople'
+import { peopleRows, peopleWithProject, trustIdOf } from '../../liveSharePeople'
 import { t } from '../../i18n'
 
 const props = defineProps({
@@ -124,6 +125,18 @@ function setProject(project, on) {
         : t('liveShare.trusted.removeFailed', '{{project}} could not be taken away from {{name}}.', { project: ctx.projectName(project) || '?', name: name.value })
   ctx.run(key('project:' + project), () => ctx.api.access({ subject: row.id, project, on }), failed)
 }
+// Who else sees a project, by name.
+const othersIn = (id) =>
+  peopleWithProject(ctx.host.value, id)
+    .filter((p) => p.id !== props.personId)
+    .map(personName)
+const sharedIds = computed(() => (sharingNow.value ? ctx.shared.value.map((p) => p.id) : null))
+// How many of the projects shared now they see.
+const seesCount = computed(() => {
+  if (!sharedIds.value || !r.value) return ''
+  const mine = new Set(r.value.projects || [])
+  return t('liveShare.projectAccess.count', '{{n}} of {{total}} shared', { n: sharedIds.value.filter((id) => mine.has(id)).length, total: sharedIds.value.length })
+})
 const busyProject = (id) => ctx.busy(key('project:' + id))
 
 // --- Rights --------------------------------------------------------------------
@@ -237,7 +250,7 @@ onMounted(() => {
   else if (props.action === 'untrust' && trustIdOf(r.value)) askUntrust()
 })
 
-const seesLabel = computed(() => t('liveShare.share.seesLabel', 'What {{name}} sees', { name: name.value }))
+const projectsTitle = computed(() => t('liveShare.projectAccess.title', 'Projects {{name}} has access to', { name: name.value }))
 const rightsLabel = computed(() => t('liveShare.share.rightsLabel', 'What {{name}} can do', { name: name.value }))
 const removeTitle = computed(() => t('liveShare.people.removeTitle', 'Remove {{name}}?', { name: name.value }))
 const removeText = computed(() => t('liveShare.people.removeText', 'Remove {{name}}? They leave the session now and need a new invitation and your yes to come back.', { name: name.value }))
@@ -285,14 +298,15 @@ const untrustText = computed(() => t('liveShare.trusted.untrustText2', 'Stop tru
     </div>
 
     <div class="lpp-block">
-      <div class="lpp-title">{{ r.kind === 'trusted' ? t('liveShare.trusted.projects', 'Projects (seen when shared)') : t('liveShare.people.sees', 'Sees') }}</div>
-      <ProjectChecks
-        chips
+      <div class="lpp-title">{{ projectsTitle }} <span v-if="seesCount" class="lpp-count" data-test="ls-pp-count">{{ seesCount }}</span></div>
+      <LsProjectAccess
         :projects="offered"
         :selected="r.projects || []"
         :test-key="r.id"
+        :shared-ids="sharedIds"
+        :others="othersIn"
         :busy="busyProject"
-        :label="seesLabel"
+        :label="projectsTitle"
         :empty="r.kind === 'trusted' ? t('liveShare.trusted.noProjects', 'No project in this window.') : ''"
         @toggle="setProject"
       />
@@ -403,6 +417,12 @@ const untrustText = computed(() => t('liveShare.trusted.untrustText2', 'Stop tru
   color: var(--text-strong);
   font-size: 12.5px;
   font-weight: 600;
+}
+.lpp-count {
+  margin-left: 6px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 400;
 }
 .lpp-add {
   display: inline-flex;

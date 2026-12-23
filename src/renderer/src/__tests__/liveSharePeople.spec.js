@@ -110,6 +110,33 @@ describe('Live Share: People', () => {
     w.unmount()
   })
 
+  it('who has access to which project: names and access on each project; Has access / No access and who else on the person page', async () => {
+    const tess = trustedOne({ projects: ['ws-1', 'ws-3'], rights: { ...NO_RIGHTS, type: true } })
+    const w = await openAt('people', sharing({ guests: [guest(), guest({ id: 'g2', name: 'Eve', state: 'waiting' })], trusted: [tess] }))
+    const first = w.find('[data-test="ls-project-people-ws-1"]')
+    expect(first.findAll('.lpj-name').map((x) => x.text())).toEqual(['Bob', 'Tess'])
+    // What each can do; red only for the one who can type.
+    expect(first.findAll('.lpj-access').map((x) => x.text())).toEqual(['View only', 'Custom · 1'])
+    expect(first.findAll('.lpj-access.danger')).toHaveLength(1)
+    // Who waits for an answer has access to nothing (Eve asked with ws-1).
+    expect(w.find('[data-test="ls-project-people-ws-2"]').text()).toBe('No one has access')
+    await w.find(`[data-test="ls-project-person-ws-1-${tess.id}"]`).trigger('click')
+    await flushPromises()
+    expect(page(w).text()).toContain('Projects Tess has access to')
+    expect(w.find('[data-test="ls-pp-count"]').text()).toBe('1 of 2 shared')
+    const row = (id) => w.find(`[data-test="ls-proj-${id}-${tess.id}"]`).text()
+    expect(row('ws-1')).toContain('Has access')
+    expect(row('ws-1')).toContain('Also seen by Bob')
+    expect(row('ws-1')).not.toContain('Not shared')
+    expect(row('ws-2')).toContain('No access')
+    // Kept for them, not shared now.
+    expect(row('ws-3')).toContain('Has access')
+    expect(row('ws-3')).toContain('Not shared right now')
+    await tick(w, `[data-test="ls-proj-ws-2-${tess.id}"] input`)
+    expect(api.access).toHaveBeenLastCalledWith({ subject: tess.id, project: 'ws-2', on: true })
+    w.unmount()
+  })
+
   it('one list, no filters: waiting first, then in now, offline, trusted', async () => {
     const w = await openAt(
       'people',
@@ -251,7 +278,7 @@ describe('Live Share: trusted people', () => {
     await expand(w, tess.id)
     // A project kept that this window does not have: counted, not lost.
     expect(page(w).text()).toContain('And 1 project not in this window (kept).')
-    // Their own projects as chips; any other project of this window through the picker.
+    // Their own projects as rows; any other project of this window through the picker.
     expect(w.find(`[data-test="ls-proj-ws-1-${tess.id}"]`).exists()).toBe(true)
     expect(w.find(`[data-test="ls-proj-ws-3-${tess.id}"]`).exists()).toBe(false)
     await w.find('[data-test="ls-pp-add-project"]').trigger('click')
