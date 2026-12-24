@@ -93,7 +93,7 @@ function setup(opts = {}) {
   }
   const log = { warn: vi.fn() }
   const openExternal = vi.fn()
-  const bg = createBrowserGuests({ getWindow: () => win, send: (ch, payload) => sent.push([ch, payload]), log, screenshotDir: dir, electron, openExternal, agentSessionOnly: opts.agentSessionOnly, ...(opts.agentControlsPage ? { agentControlsPage: opts.agentControlsPage } : {}), ...(opts.pageGuardPreload ? { pageGuardPreload: opts.pageGuardPreload } : {}), ...(opts.killProcess ? { killProcess: opts.killProcess } : {}) })
+  const bg = createBrowserGuests({ getWindow: () => win, send: (ch, payload) => sent.push([ch, payload]), log, screenshotDir: dir, electron, openExternal, agentSessionOnly: opts.agentSessionOnly, ...(opts.agentControlsPage ? { agentControlsPage: opts.agentControlsPage } : {}), ...(opts.agentActsOnPage ? { agentActsOnPage: opts.agentActsOnPage } : {}), ...(opts.pageGuardPreload ? { pageGuardPreload: opts.pageGuardPreload } : {}), ...(opts.killProcess ? { killProcess: opts.killProcess } : {}) })
   bg.attachToWindow(win)
   const handlers = {}
   bg.register({ handle: (ch, fn) => (handlers[ch] = fn) })
@@ -296,18 +296,26 @@ describe('a page attached', () => {
     expect(t.sent).toEqual([])
   })
 
-  it('a page an agent drives, or the agents\u2019 session: the pane as before (a window its tools cannot see would stall it)', () => {
-    const driven = setup({ agentControlsPage: () => true })
-    const g = driven.attach()
-    driven.click(g)
-    expect(g.openHandler({ url: 'https://accounts.google.com/o', disposition: 'new-window', features: 'width=500,height=600' })).toEqual({ action: 'deny' })
-    expect(driven.sent.map(([, p]) => p.url)).toEqual(['https://accounts.google.com/o'])
+  it('an agent\u2019s own click: the pane as before (a window its tools cannot see would stall it); the user\u2019s click in a page an agent drives, or in the agents\u2019 session: a window', () => {
+    const popup = { url: 'https://accounts.google.com/o', disposition: 'new-window', features: 'width=500,height=600' }
+    let acts = true
     const agentSes = fakeSession()
-    const apart = setup({ agentSes })
-    const a = apart.attach({ ses: agentSes, partition: BROWSER_PARTITION_AGENT })
-    apart.click(a)
-    expect(a.openHandler({ url: 'https://accounts.google.com/o', disposition: 'new-window', features: 'width=500,height=600' })).toEqual({ action: 'deny' })
-    expect(apart.sent.map(([, p]) => p.url)).toEqual(['https://accounts.google.com/o'])
+    const driven = setup({ agentSes, agentControlsPage: () => true, agentActsOnPage: () => acts })
+    for (const g of [driven.attach(), driven.attach({ id: 8, ses: agentSes, partition: BROWSER_PARTITION_AGENT })]) {
+      acts = true
+      driven.sent.length = 0
+      driven.click(g)
+      expect(g.openHandler(popup)).toEqual({ action: 'deny' })
+      expect(driven.sent.map(([, p]) => p.url)).toEqual(['https://accounts.google.com/o'])
+      acts = false
+      driven.sent.length = 0
+      driven.click(g)
+      const r = g.openHandler(popup)
+      expect(r.action).toBe('allow')
+      // In the page's own session, never the other one.
+      expect(r.overrideBrowserWindowOptions.webPreferences).toMatchObject({ partition: g.id === 8 ? BROWSER_PARTITION_AGENT : BROWSER_PARTITION, sandbox: true, nodeIntegration: false })
+      expect(driven.sent).toEqual([])
+    }
   })
 
   it('the popup window: no menu, no window of its own, http(s) only (frames too), destroyed with its page', () => {

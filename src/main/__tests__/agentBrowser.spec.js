@@ -200,6 +200,25 @@ describe('agent browser: who may call', () => {
     await expect(call('downloads', {})).rejects.toThrow(/stopped/i)
   })
 
+  it('isActing: only an agent\u2019s click or keys, while they last and just after; not a read, nor the minute it keeps control', async () => {
+    const { call, ab, guest } = setup()
+    expect(ab.isActing(guest.id)).toBe(false)
+    await call('snapshot', {})
+    expect(ab.isControlling(guest.id)).toBe(true)
+    expect(ab.isActing(guest.id)).toBe(false)
+    const pressing = call('press', { key: 'a' })
+    await vi.waitFor(() => expect(ab.isActing(guest.id)).toBe(true))
+    await pressing.catch(() => {})
+    expect(ab.isActing(guest.id)).toBe(true)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1600)
+    try {
+      expect(ab.isActing(guest.id)).toBe(false)
+      expect(ab.isControlling(guest.id)).toBe(true)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
   it('a request signed by the pane passes the pipe and is answered', async () => {
     const { ab } = setup()
     const req = signed('snapshot', {})

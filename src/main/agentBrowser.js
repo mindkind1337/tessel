@@ -79,6 +79,11 @@ const CONSOLE_TEXT = 500
 // After this long without a command the agent's control lapses: the badge
 // goes, the debugger is let go (the next command takes it again).
 export const IDLE_MS = 60 * 1000
+// The operations that click or type in a page, and how long after one a
+// window the page opens still counts as the agent's (isActing): a page may
+// open one up to browserGuest.js POPUP_GESTURE_MS after the click.
+const INPUT_OPS = new Set(['click', 'mouse', 'press', 'fill', 'type', 'login'])
+export const ACTED_MS = 1500
 const COMMAND_TIMEOUT_MS = 45 * 1000
 const NAV_TIMEOUT_MS = 30 * 1000
 // A page address in an answer, at most (longer: shortened).
@@ -511,6 +516,17 @@ export function createAgentBrowser({ verify, enabled = () => true, ask, guestByI
     s.cancels.add(cancel)
     s.queue = answer.catch(() => {}).finally(() => s.cancels.delete(cancel))
     return answer
+  }
+
+  // An agent's click or keys in a page, noted while they last and just after.
+  async function acting(s, fn) {
+    s.acting = (s.acting || 0) + 1
+    try {
+      return await fn()
+    } finally {
+      s.acting--
+      s.actedAt = Date.now()
+    }
   }
 
   function waitLoaded(guest, ms = NAV_TIMEOUT_MS) {
@@ -1083,7 +1099,7 @@ export function createAgentBrowser({ verify, enabled = () => true, ask, guestByI
       const out =
         op === 'fillmailcode'
           ? await mailCode.request({ guest, s, pane, page: r.page, args, signal, inPage: (fn) => queued(s, guest, fn), inAction: (fn) => queued(s, guest, fn, true), running: () => [...(s.running || [])], attach, frameList, allowed, controlled: () => controlled(guest, s, r.agent) })
-          : await queued(s, guest, () => run(op, guest, s, args, pane))
+          : await queued(s, guest, () => (INPUT_OPS.has(op) ? acting(s, () => run(op, guest, s, args, pane)) : run(op, guest, s, args, pane)))
       const downloadHint = s.downloadHintFor !== pane && ['snapshot', 'click', 'mouse', 'press', 'navigate'].includes(op)
         ? '\nDownloads while you control this page save automatically to the local Downloads/Tessel folder, without a dialog. To choose a filename or folder, call browser_downloads with saveAs before clicking. Call browser_downloads afterwards and verify completed plus the saved path; never claim success from the click alone.' : ''
       if (downloadHint) s.downloadHintFor = pane
@@ -1104,5 +1120,11 @@ export function createAgentBrowser({ verify, enabled = () => true, ask, guestByI
   }
 
   const isControlling = (id) => !!(enabled() && pages.get(id)?.idle && !revoked.has(id) && !revokedPages.has(pages.get(id)?.page) && guestById(id))
-  return { handle, stop, watchGuest, release, releaseAll, isControlling, isRevoked: (id) => revoked.has(id), _pages: pages }
+  // Whether the input a page just got is an agent's, not the user's: the user
+  // may well click in a page an agent drives, or left a moment ago.
+  const isActing = (id) => {
+    const s = pages.get(id)
+    return !!s && (s.acting > 0 || mailCode.busy(id) || (s.actedAt != null && Date.now() - s.actedAt <= ACTED_MS))
+  }
+  return { handle, stop, watchGuest, release, releaseAll, isControlling, isActing, isRevoked: (id) => revoked.has(id), _pages: pages }
 }

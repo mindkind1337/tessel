@@ -280,7 +280,7 @@ export function contextMenuItems(params = {}, nav = {}) {
 // agentSessionOnly() -> bool: Settings > Browser > "Agents use a separate
 // browser session". On, guestById (the agents' only way to a page) gives only
 // pages of the agents' own session, never the user's with its logins.
-export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, pageGuardPreload = null, killProcess = (pid) => process.kill(pid) }) {
+export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, agentActsOnPage = () => false, pageGuardPreload = null, killProcess = (pid) => process.kill(pid) }) {
   const { webContents, clipboard, nativeImage, session: electronSession, Menu = null } = electron
   // guest id -> { cancel } while an element is being picked.
   const picking = new Map()
@@ -491,11 +491,14 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       // a page (nothing of Node, no <webview>, the page's own session), kept
       // with the page (did-create-window below). Electron opens it with
       // window.opener live.
-      // Not for a page an agent drives, nor the agents' own session: a window
-      // the agent's tools cannot see or use would stall its flow on the
-      // user's desktop; the pane, as before.
-      const partition = disposition === 'new-window' && POPUP_SIZE.test(String(features || '')) && !agentControlsPage(guest.id) ? partitionOf(guest.session) : null
-      if (partition && partition !== BROWSER_PARTITION_AGENT) {
+      // Not when the click was an agent's: a window its tools cannot see or
+      // use would stall its flow on the user's desktop; the pane, as before.
+      // The user's own click gets one in any page, one in the agents' session
+      // or driven by an agent too: with that session on, every page an agent
+      // opened is in it, and the user's Google sign-ins there ended on a
+      // blank accounts.google.com/gsi/transform (2026-12-24).
+      const partition = disposition === 'new-window' && POPUP_SIZE.test(String(features || '')) && !agentActsOnPage(guest.id) ? partitionOf(guest.session) : null
+      if (partition) {
         const win = getWindow()
         const live = win && !win.isDestroyed()
         const size = popupWindowSize(features, live && typeof win.getBounds === 'function' ? win.getBounds() : null)

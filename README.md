@@ -67,7 +67,8 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   about it to an agent. **Import cookies** from Chrome, Edge, Brave, Firefox…
   (your default browser first) to stay signed in to your sites. A site's
   sign-in popup (Google, GitHub, Microsoft…) opens as a small window of its
-  own and hands its result back to the page, as in a browser.
+  own and hands its result back to the page, as in a browser, also in a page
+  an agent opened or drives when the click is yours.
   A page prints only right after your own click (a page that prints by itself
   when it loads no longer opens the print dialog); right-click > **Print…**
   prints any page.
