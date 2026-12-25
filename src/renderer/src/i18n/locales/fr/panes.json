@@ -361,6 +361,8 @@
     "addProject": "Ajouter un projet",
     "newWorkspace": "Nouvel espace de travail",
     "collapse": "Réduire la barre latérale",
+    "collapseAll": "Replier tous les projets",
+    "expandAll": "Déplier tous les projets",
     "expandGroup": "Développer {{name}}",
     "collapseGroup": "Réduire {{name}}",
     "cancel": "Annuler",

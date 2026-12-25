@@ -14,6 +14,8 @@ import {
   Activity,
   Bell,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Ellipsis,
   EyeOff,
@@ -49,6 +51,8 @@ import RenameProjectDialog from './sidebar/RenameProjectDialog.vue'
 import { settings } from '../settings'
 import {
   buildSidebarRows,
+  anyProjectOpen,
+  foldAllProjects,
   neighborCard,
   cardTargetPane,
   isAgentPane,
@@ -156,6 +160,16 @@ const activeCard = computed(() => rows.value.find((r) => r.type === 'card' && r.
 function toggleGroup(key) {
   const list = settings.sidebarCollapsedGroups
   settings.sidebarCollapsedGroups = list.includes(key) ? list.filter((k) => k !== key) : [...list, key]
+}
+// No workspace to list: folded projects and groups that hold some are not that.
+const nothingMatches = computed(
+  () => props.projects.length > 0 && !rows.value.some((r) => r.type === 'card' || (r.collapsed && r.count > 0))
+)
+// The header's button: folds every project at once, or opens them all again
+// once none is open.
+const canFold = computed(() => anyProjectOpen(rows.value))
+function toggleAllGroups() {
+  settings.sidebarCollapsedGroups = foldAllProjects(props.projects, options.value, rows.value)
 }
 
 // --- Projects in your order ---------------------------------------------------------
@@ -1384,6 +1398,17 @@ defineExpose({
             <Bell :size="14" :stroke-width="2.25" aria-hidden="true" />
           </button>
           <button
+            v-if="grouped && projects.length"
+            type="button"
+            class="osb-icon-btn"
+            :aria-label="canFold ? t('sidebar.collapseAll', 'Collapse all projects') : t('sidebar.expandAll', 'Expand all projects')"
+            :title="canFold ? t('sidebar.collapseAll', 'Collapse all projects') : t('sidebar.expandAll', 'Expand all projects')"
+            data-test="sidebar-fold-all"
+            @click="toggleAllGroups"
+          >
+            <component :is="canFold ? ChevronsDownUp : ChevronsUpDown" :size="14" :stroke-width="2.25" aria-hidden="true" />
+          </button>
+          <button
             type="button"
             class="osb-icon-btn osb-options-btn"
             :class="{ on: !!optionsOpen }"
@@ -1735,7 +1760,7 @@ defineExpose({
             </div>
           </div>
         </template>
-        <div v-if="!rows.some((x) => x.type === 'card') && projects.length" class="osb-empty">
+        <div v-if="nothingMatches" class="osb-empty">
           {{ t('sidebar.noMatch', 'No workspaces match these filters.') }}
           <button v-if="filterBadge.count" type="button" class="osb-link" data-test="sidebar-empty-clear" @click="clearFilters">
             {{ t('sidebar.clearFilters', 'Clear filters') }}

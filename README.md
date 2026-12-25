@@ -32,7 +32,8 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   or of the whole workspace, maximize one pane.
 - **Workspaces and projects**: the left sidebar groups workspaces by project
   folder; drag projects to put them in your order (or Alt+Up / Alt+Down on
-  one). Switching never stops a running shell or agent, and everything
+  one), and fold or open them all at once with the button at the top of the
+  list. Switching never stops a running shell or agent, and everything
   (layout, panes, conversations, tasks, terminal output) is restored on the
   next launch.
 - **Sleep**: a pane put to sleep stops its terminal to free memory and keeps

@@ -637,6 +637,26 @@ export function buildSidebarRows(projects, options = {}, now = Date.now()) {
   return rows
 }
 
+// --- Every project folded or opened at once -------------------------------------
+// Whether a project on screen shows its workspaces (one inside a folded group
+// of projects does not).
+export function anyProjectOpen(rows) {
+  return rows.some((r) => r.type === 'header' && r.project && r.count > 0 && !r.collapsed)
+}
+
+// The collapsedGroups after the header's button: every project the filter
+// shows folded (your groups of projects stay as they are), or, when none is
+// open, those projects and the groups on screen all opened. What the filter
+// hides keeps its state.
+export function foldAllProjects(projects, options, rows) {
+  const filter = new Set((options.filterRepoIds || []).filter((id) => projects.some((p) => p.id === id)))
+  const keys = projects.filter((p) => !filter.size || filter.has(p.id)).map((p) => `repo:${p.id}`) // i18n-ignore
+  const before = options.collapsedGroups || []
+  if (anyProjectOpen(rows)) return [...new Set([...before, ...keys])]
+  const open = new Set([...keys, ...rows.filter((r) => r.type === 'folder').map((r) => r.key)])
+  return before.filter((k) => !open.has(k))
+}
+
 // --- Projects in your order (drag a project, Alt+Up/Down) -----------------------
 // Where a dragged project lands: the groups shown, in order, as their
 // extent on screen ([{ top, bottom }], a project's header and its rows);

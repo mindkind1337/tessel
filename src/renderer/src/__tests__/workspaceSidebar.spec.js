@@ -92,6 +92,23 @@ describe('left sidebar', () => {
     w.unmount()
   })
 
+  it('folds every project with the header button, then opens them all; not offered in the flat list', async () => {
+    const w = mountSidebar()
+    const btn = () => w.find('[data-test="sidebar-fold-all"]')
+    expect(btn().attributes('aria-label')).toBe('Collapse all projects')
+    await btn().trigger('click')
+    expect(w.findAll('.wtc-surface')).toHaveLength(0)
+    expect(w.findAll('.osb-section-label')).toHaveLength(2)
+    // Folded is not "no workspaces match these filters".
+    expect(w.find('.osb-empty').exists()).toBe(false)
+    expect(btn().attributes('aria-label')).toBe('Expand all projects')
+    await btn().trigger('click')
+    expect(w.findAll('.wtc-surface')).toHaveLength(3)
+    settings.sidebarGroupBy = 'none'
+    await flushPromises()
+    expect(btn().exists()).toBe(false)
+  })
+
   it('folds several panes into an "N panes" summary (Orca compact), and opens it', async () => {
     const w = mountSidebar()
     const main = w.findAll('.wtc-surface')[0]
