@@ -303,6 +303,8 @@ const api = {
     resetHistory: (query) => ipcRenderer.invoke('providerUsage:resetHistory', query),
     creditHistory: (query) => ipcRenderer.invoke('providerUsage:creditHistory', query),
     read: (query) => ipcRenderer.invoke('providerUsage:read', query),
+    // The signed-in Claude and Codex accounts beside the selected ones ({ force }).
+    others: (query) => ipcRenderer.invoke('providerUsage:others', query),
     redeemReset: (query) => ipcRenderer.invoke('providerUsage:redeemReset', query),
     // { hidden, intervalMs } (0 = off); readings then arrive on onUpdate.
     autoRefresh: (query) => ipcRenderer.invoke('providerUsage:autoRefresh', query),

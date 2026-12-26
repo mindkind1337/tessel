@@ -814,12 +814,14 @@ export function createProviderUsage({
         return errorResult(error)
       }
     },
-    async read({ provider, accountId } = {}) {
+    // other: an account beside the selected one (otherAccountsUsage.js): its
+    // limits only, no reset offered, and the selected one's read goes on.
+    async read({ provider, accountId, other = false } = {}) {
       let knownPlan
       try {
         validate(provider, accountId)
-        const sequence = ++readSequence[provider]
-        const snapshot = await scope(provider, accountId)
+        const sequence = other ? 0 : ++readSequence[provider]
+        const snapshot = await scope(provider, accountId, { anyAccount: other })
         const login = await auth(snapshot)
         knownPlan = provider === 'claude' ? reportedPlan(accountId) || login.plan || snapshot.plan : undefined
         const data = await network(snapshot, ENDPOINTS[provider], login.headers)
@@ -834,7 +836,7 @@ export function createProviderUsage({
           fail('response', t('main.usage.noRecognizedWindows', 'The usage service returned no recognized usage windows.'))
         let resetCredits = null
         let resetCreditsError = null
-        if (provider === 'codex') {
+        if (provider === 'codex' && !other) {
           resetCredits = credits(data.rate_limit_reset_credits, clock())
           if (
             !resetCredits ||
@@ -854,7 +856,7 @@ export function createProviderUsage({
           }
         }
         await stable(snapshot, login.fingerprint)
-        if (sequence !== readSequence[provider]) stale()
+        if (!other && sequence !== readSequence[provider]) stale()
         const result = {
           ok: true,
           provider,
@@ -892,7 +894,8 @@ export function createProviderUsage({
         }
         const result = errorResult(error, {
           provider: ['codex', 'claude'].includes(provider) ? provider : null,
-          accountId: typeof accountId === 'string' ? accountId : null
+          accountId: typeof accountId === 'string' ? accountId : null,
+          ...(other && error?.expired ? { expired: true } : {})
         })
         // Its plan is known from its login even when its usage is not.
         return knownPlan && result && typeof result === 'object' ? { ...result, plan: knownPlan } : result

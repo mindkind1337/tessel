@@ -105,6 +105,23 @@ describe("Claude's plan label", () => {
     expect(await usage.read({ provider: 'claude', accountId: null })).toMatchObject({ ok: true, plan: 'Pro' })
   })
 
+  it('reads an account beside the selected one only when asked as such, without stopping its read', async () => {
+    login(path.join(home, '.claude'), { subscriptionType: 'pro' })
+    const managedDir = path.join(home, 'accounts', 'managed-a')
+    login(managedDir, { subscriptionType: 'max', ...identity })
+    fs.writeFileSync(path.join(managedDir, '.claude.json'), JSON.stringify({ oauthAccount: identity }))
+    const { usage } = service({ managedDir })
+    expect(await usage.read({ provider: 'claude', accountId: 'managed-a' })).toMatchObject({ ok: false, code: 'stale' })
+    const [selected, other] = await Promise.all([
+      usage.read({ provider: 'claude', accountId: null }),
+      usage.read({ provider: 'claude', accountId: 'managed-a', other: true })
+    ])
+    expect(selected).toMatchObject({ ok: true, accountId: null, plan: 'Pro' })
+    expect(other).toMatchObject({ ok: true, accountId: 'managed-a', plan: 'Max' })
+    login(managedDir, { ...identity, expiresAt: 1000 })
+    expect(await usage.read({ provider: 'claude', accountId: 'managed-a', other: true })).toMatchObject({ ok: false, code: 'auth', expired: true })
+  })
+
   it('shows no plan when the login file does not say it', async () => {
     login(path.join(home, '.claude'), {})
     const { usage } = service()

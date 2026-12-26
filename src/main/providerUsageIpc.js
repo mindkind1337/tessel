@@ -11,6 +11,7 @@ import { createGrokUsageReport } from './grokUsageReport'
 import { createMuseUsageReport } from './museUsageReport'
 import { t } from './i18n'
 import { createUsagePoller } from './usagePoller'
+import { createOtherAccountsUsage } from './otherAccountsUsage'
 import { USAGE_PROVIDERS, validHiddenUsageProviders } from '../shared/usageProviders'
 import { CREDENTIAL_PROVIDER } from './providerCredentials'
 
@@ -195,6 +196,8 @@ export function registerProviderUsage({
   } catch {
     /* no cached readings for Live Share then */
   }
+  // Every other signed-in Claude and Codex account, when the menu asks.
+  const others = createOtherAccountsUsage({ accounts, read: (query) => usage.read(query) })
   const live = createLiveUsageIngest({ accounts, poller, log })
   try {
     onLiveIngest?.((event) => live.ingest(event))
@@ -224,6 +227,11 @@ export function registerProviderUsage({
     'providerUsage:read',
     // Shares a read of the same provider already in flight (automatic or not).
     (query) => (known(query) ? poller.read(query) : readOne(query)),
+    () => t('main.usage.readFailed', 'Could not read provider usage.')
+  )
+  handle(
+    'providerUsage:others',
+    (query) => others.list({ force: query.force === true, hidden: hiddenProviders }),
     () => t('main.usage.readFailed', 'Could not read provider usage.')
   )
   // Settings: the providers hidden from the Usage menu and the interval (0 = off).
@@ -334,6 +342,7 @@ export function registerProviderUsage({
         usage.invalidate(provider)
         poller.forget(provider)
         live.changed(provider)
+        others.retry(provider)
         return accounts[name](provider, name === 'startLogin' && id === undefined ? null : id)
       },
       () => t('main.accounts.providerUpdateFailed', 'Could not update the provider account.')

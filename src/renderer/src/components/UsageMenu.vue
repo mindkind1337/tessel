@@ -16,6 +16,7 @@ import ThemedSelect from './ui/ThemedSelect.vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import BrandIcon from './BrandIcon.vue'
+import UsageOtherAccounts from './UsageOtherAccounts.vue'
 import { settings } from '../settings'
 import { displayedUsagePercent, usagePercentLabel } from '../usagePercent'
 import { loadUsageProviders } from '../usageProviders'
@@ -94,7 +95,7 @@ const accountBusy = ref({})
 const accountNotice = ref('')
 const accountsReadFailed = ref(false)
 const hasAccounts = computed(() => !!window.shellApi.accounts?.list)
-const refreshing = computed(() => loading.value || Object.values(providerBusy.value).some(Boolean))
+const refreshing = computed(() => loading.value || othersBusy.value || Object.values(providerBusy.value).some(Boolean))
 let timer = null
 let stopPush = null
 let alive = true
@@ -162,6 +163,62 @@ async function loadAccounts() {
     }
   }
 }
+// --- The other signed-in accounts (main's otherAccountsUsage.js) ---------------
+// Accounts can work at the same time, in different projects: each one's limits
+// are shown under its provider, read when the menu opens (at most every 5
+// minutes) and with the refresh button.
+const others = ref([])
+const othersBusy = ref(false)
+let othersRequest = 0
+async function loadOthers(force = false) {
+  if (!window.shellApi.providerUsage?.others) return
+  const request = ++othersRequest
+  othersBusy.value = true
+  try {
+    const result = await window.shellApi.providerUsage.others({ force })
+    if (alive && request === othersRequest && result?.ok && Array.isArray(result.accounts)) {
+      others.value = result.accounts
+      now.value = Date.now()
+    }
+  } catch {
+    /* the last rows stay, with their age */
+  } finally {
+    if (alive && request === othersRequest) othersBusy.value = false
+  }
+}
+function otherNote(row) {
+  if (row.status === 'signin') return t('usage.menu.signInAgain', 'Sign in again')
+  if (row.status === 'expired') return t('usage.menu.otherExpired', 'Not used lately')
+  if (row.status === 'no-limits') return t('usage.menu.noLimits', 'No usage limits')
+  if (row.status === 'error') return t('usage.menu.couldNotRead', 'Usage could not be read')
+  return ''
+}
+const otherRows = computed(() => {
+  const out = {}
+  for (const row of others.value) {
+    const accountId = row?.accountId ?? null
+    // Selected since they were read: it is the provider's own row now.
+    if (!row || accountId === selectedAccount(row.provider)) continue
+    const provider = providerAccounts(row.provider)
+    const known = accountId === null ? provider?.system : provider?.accounts?.find((account) => account.id === accountId)
+    const agent = { ...row, id: row.provider }
+    const best = summaryWindow(agent)
+    const view = (w) => ({ pct: Math.round(shownPct(w.usedPct)), level: level(w.usedPct), stale: stale(agent, w) })
+    ;(out[row.provider] ||= []).push({
+      key: `${row.provider}:${accountId}`, // i18n-ignore
+      name: accountId === null ? systemAccountName(known || row) : savedAccountName({ label: row.label, email: row.email }),
+      plan: (row.provider === 'claude' && planInfo(known?.subscription)?.short) || planText(row.plan) || '',
+      note: otherNote(row),
+      noteTitle: typeof row.error === 'string' ? row.error : '',
+      summary: best
+        ? { ...view(best), title: summaryTitle(agent), reset: stale(agent, best) ? t('usage.menu.lastSeen', 'last seen') : shortReset(best.resetsAt) }
+        : null,
+      windows: windows(agent).map((w) => ({ ...view(w), label: windowLabel(w.label), meta: shortReset(w.resetsAt) })),
+      updated: updatedText(agent)
+    })
+  }
+  return out
+})
 function providerAccounts(id) {
   return accounts.value.find((provider) => provider.provider === id)
 }
@@ -343,6 +400,7 @@ async function selectAccount(provider, event) {
         : t('usage.menu.codexSwitched', 'New Codex terminals will use this account.')
     if (result.warning) accountNotice.value += ` ${result.warning}`
     await Promise.all([loadAccounts(), load()])
+    loadOthers()
     accountBusy.value[provider.provider] = false
     if (alive && open.value) await readProvider(provider.provider)
     if (alive)
@@ -363,7 +421,10 @@ function accountsChanged(event) {
   if (event.detail?.source === 'usage-menu') return
   for (const id of ['claude', 'codex']) invalidateProvider(id)
   load()
-  if (open.value) loadAccounts()
+  if (open.value) {
+    loadAccounts()
+    loadOthers()
+  }
 }
 const agents = computed(() => {
   const rows = new Map()
@@ -931,6 +992,7 @@ async function refresh(force = true) {
   if (resetBusy.value) return
   await Promise.all([load(), loadAccounts(), loadAgents()])
   if (!alive || !open.value) return
+  loadOthers(force === true)
   const now = Date.now()
   const due = trackedProviders.value.filter((p) => force === true || now - (providerReadAt.get(p.id) || 0) >= MIN_REFETCH_MS)
   await Promise.all(due.map((p) => readProvider(p.id)))
@@ -1118,7 +1180,9 @@ function hostStatusText(p) {
               >{{ agentName(a)
               }}<span v-if="planLabel(a)" class="usage-plan">
                 &middot; {{ planLabel(a) }}</span
-              ></span
+              ><span v-if="otherRows[a.id]" class="usage-roster-account" data-test="usage-selected-account">{{
+                accountLabel(a.id)
+              }}</span></span
             >
             <span
               v-if="mode === 'compact' && summaryWindow(a)"
@@ -1173,6 +1237,7 @@ function hostStatusText(p) {
               />
             </svg>
           </button>
+          <UsageOtherAccounts v-if="mode === 'compact' && otherRows[a.id]" class="usage-others" :rows="otherRows[a.id]" />
           <div v-if="mode === 'detailed'" class="usage-provider-detail">
             <p v-if="!windows(a).length" class="usage-none">{{ noLimits(a.id) ? noLimitsText(a.id) : unavailableText(a) }}</p>
             <div
@@ -1204,6 +1269,7 @@ function hostStatusText(p) {
             <p v-if="a.observedAt && windows(a).length" class="usage-observed">
               {{ observedText(a.observedAt) }}
             </p>
+            <UsageOtherAccounts v-if="otherRows[a.id]" class="usage-others-full" :rows="otherRows[a.id]" full />
           </div>
         </section>
         <!-- A Live Share host's usage: read only (no refresh, accounts,
@@ -1502,6 +1568,10 @@ function hostStatusText(p) {
         >
           {{ resetNotice }}
         </p>
+        <div v-if="otherRows[detailAgent.id]" class="usage-flyout-accounts" data-test="usage-flyout-others">
+          <h4>{{ t('usage.menu.otherAccounts', 'Other accounts') }}</h4>
+          <UsageOtherAccounts :rows="otherRows[detailAgent.id]" full />
+        </div>
         <div v-if="providerAccounts(detailAgent.id)" class="usage-flyout-accounts">
           <h4
             v-text="t('usage.menu.agentAccount', '{{name}} account', { name: agentName(detailAgent) })"
@@ -1972,6 +2042,24 @@ function hostStatusText(p) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.usage-roster-account {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+/* Under the provider's name, their figures under its own. */
+.usage-others {
+  padding: 1px 34px 9px 45px;
+}
+.usage-others-full {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 .usage-plan {
   color: var(--text-dim);
