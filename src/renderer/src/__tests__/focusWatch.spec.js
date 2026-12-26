@@ -151,7 +151,64 @@ describe('focus watch', () => {
       expect(lines.at(-1)).toContain('out of sight')
     })
 
-    it('leaves it to the page after a click on it, a shortcut, the window coming back, or Tessel focusing it', async () => {
+    // What an agent's click does in Electron 42: the focusout of what had the
+    // keyboard, and no focusin on the page.
+    const pageTakesSilently = (page) => {
+      const stop = (e) => e.stopImmediatePropagation()
+      window.addEventListener('focusin', stop, true)
+      nativeFocus.call(page)
+      window.removeEventListener('focusin', stop, true)
+    }
+
+    it('gives it back when the page takes it with no focusin, after a pause in the typing', async () => {
+      const { lines, clock, term, page } = pageSetup()
+      page.parentElement.classList.add('bp-unseen')
+      term.focus()
+      key(term)
+      clock.add(20000)
+      pageTakesSilently(page)
+      expect(document.activeElement).toBe(page)
+      await settle()
+      expect(document.activeElement).toBe(term)
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain('out of sight')
+    })
+
+    it('a page out of sight never keeps it after Escape, a shortcut, a click elsewhere or the window coming back', async () => {
+      const { clock, term, page } = pageSetup()
+      page.parentElement.classList.add('bp-unseen')
+      const justDid = [() => key(term, 'Escape'), () => key(term, 'v', { ctrlKey: true }), () => key(term, 'Tab'), () => window.dispatchEvent(new Event('pointerdown')), () => window.dispatchEvent(new FocusEvent('focus'))]
+      for (const act of justDid) {
+        term.focus()
+        clock.add(5000)
+        act()
+        pageTakesSilently(page)
+        await settle()
+        expect(document.activeElement).toBe(term)
+      }
+      // Tessel's own code asked for it (its pane is being shown).
+      clock.add(5000)
+      page.focus()
+      await settle()
+      expect(document.activeElement).toBe(page)
+    })
+
+    it('a page in sight gives it back after a shortcut, keeps it after Tab', async () => {
+      const { clock, term, page } = pageSetup()
+      term.focus()
+      clock.add(5000)
+      key(term, 'v', { ctrlKey: true })
+      pageTakesSilently(page)
+      await settle()
+      expect(document.activeElement).toBe(term)
+      clock.add(5000)
+      key(term, 'Tab')
+      pageTakesSilently(page)
+      await settle()
+      expect(document.activeElement).toBe(page)
+    })
+
+    it('leaves it to the page after a click on it, the window coming back, or Tessel focusing it', async () => {
       const { lines, clock, term, page } = pageSetup()
       // The mouse went over the page (a click in it).
       term.focus()
@@ -159,12 +216,12 @@ describe('focus watch', () => {
       pageTakes(page)
       await settle()
       expect(document.activeElement).toBe(page)
-      // A shortcut.
+      // A shortcut that goes to a page (Alt+arrows): Tessel's code focuses it.
       window.dispatchEvent(new MouseEvent('pointermove', { clientX: 10, clientY: 10 }))
       term.focus()
       clock.add(2000)
       key(term, 'ArrowRight', { altKey: true })
-      pageTakes(page)
+      page.focus()
       await settle()
       expect(document.activeElement).toBe(page)
       // The window comes back from another program.

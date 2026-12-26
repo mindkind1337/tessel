@@ -2,7 +2,8 @@
 //
 // Guard: a browser page (a <webview>) that an agent drives, one out of sight,
 // or any page while the user types in a pane, gives the keyboard back when it
-// takes it without a click or a shortcut of the user's. An agent clicks a page with Chromium's own mouse
+// takes it without a click or a Tab of the user's, or Tessel's own code asking
+// (one out of sight: only when Tessel's code asked). An agent clicks a page with Chromium's own mouse
 // events (src/main/agentBrowser.js), which took the keyboard from the pane
 // the user was typing in, even from a page in another workspace. The page
 // keeps believing it has the keyboard (the agent's focus emulation), so the
@@ -56,6 +57,8 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
   if (!win || !doc || typeof log !== 'function') return () => {}
   let lastKey = { at: 0, pane: null, el: null }
   let lastGesture = -Infinity
+  // The gestures that can put the keyboard in a page by themselves: a click, Tab.
+  let lastMove = -Infinity
   let lastCall = null
   let lastLine = -Infinity
   let lines = 0
@@ -68,7 +71,8 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
     lastKey = { at: 0, pane: null, el: null }
     const parts = [`focus: the keyboard left ${pane} while typing (${how}, ${Math.round((t - keyAt) / 100) / 10} s after a key there)`] // i18n-ignore
     parts.push(`now in ${describeEl(to)}`) // i18n-ignore
-    if (!doc.hasFocus()) parts.push('the Tessel window lost the focus to another window') // i18n-ignore
+    // (With the keyboard in a page, the document does not have it either.)
+    if (!doc.hasFocus() && !isPage(to)) parts.push('the Tessel window lost the focus to another window') // i18n-ignore
     if (!from.isConnected) parts.push('its input was taken off the page (pane drawn again)') // i18n-ignore
     else if (from.getClientRects && !from.getClientRects().length) parts.push('its input is hidden') // i18n-ignore
     if (lastCall && lastCall.at >= keyAt) parts.push(`last ${lastCall.what}() on ${describeEl(lastCall.el)} from ${shortStack(lastCall.stack)}`) // i18n-ignore
@@ -80,11 +84,12 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
   }
   const typedLately = (t) => !!lastKey.el && t - lastKey.at <= typingMs && t - lastGesture >= gestureMs && lastGesture < lastKey.at
 
-  const onPointer = () => (lastGesture = now())
+  const onPointer = () => (lastGesture = lastMove = now())
   const onKey = (e) => {
     // Shortcuts and Tab move the keyboard on purpose.
     if (e.key === 'Tab' || e.key === 'Escape' || e.ctrlKey || e.altKey || e.metaKey || /^F\d+$/.test(e.key)) {
       lastGesture = now()
+      if (e.key === 'Tab') lastMove = lastGesture
       return
     }
     const t = e.target
@@ -197,13 +202,17 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
     const hidden = pageHidden(page)
     const typing = !!lastKey.el && t - lastKey.at <= typingMs
     if (!driven && !hidden && !typing) return false
-    if (t - lastGesture < gestureMs) return false
+    if (back.getClientRects && !back.getClientRects().length) return false
+    // Out of sight: no click or key of the user's can have meant it, whatever
+    // they just did. It once kept the keyboard for good after Escape, a
+    // shortcut or a return to the window, and the typing went into it.
+    if (hidden) return true
+    // A shortcut that focuses a page does it through Tessel's code (above).
+    if (t - lastMove < gestureMs) return false
     // The window just came back (a click on the page from another program,
     // or Chromium putting the keyboard back where it was).
     if (t - windowFocusAt < 1000) return false
-    if (!hidden && pointerOver(page)) return false
-    if (back.getClientRects && !back.getClientRects().length) return false
-    return true
+    return !pointerOver(page)
   }
   function giveBack(page) {
     if (!shouldGiveBack(page)) return false
@@ -221,10 +230,19 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
     }
     return true
   }
+  // Looked at each time the keyboard leaves something, not only when a page
+  // says it has it: a page clicked by an agent takes it with no focusin at all,
+  // only the focusout of what had it (Electron 42). It was then given back only
+  // to someone who had typed in the last 3 s: after a pause, the page kept it.
+  const checkPage = () =>
+    win.setTimeout(() => {
+      const el = doc.activeElement
+      if (origFocus && isPage(el)) giveBack(el)
+    }, 0)
   const onFocusIn = (e) => {
     const el = e.target
     if (isPage(el)) {
-      if (origFocus) win.setTimeout(() => doc.activeElement === el && giveBack(el), 0)
+      checkPage()
       return
     }
     if (el && el !== doc.body) lastFocused = el
@@ -234,6 +252,7 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
   win.addEventListener('mouseover', onMouseOver, true)
   win.addEventListener('mouseout', onMouseOut, true)
   doc.addEventListener('focusin', onFocusIn, true)
+  doc.addEventListener('focusout', checkPage, true)
 
   return () => {
     win.removeEventListener('pointerdown', onPointer, true)
@@ -244,6 +263,7 @@ export function installFocusWatch({ win = typeof window !== 'undefined' ? window
     win.removeEventListener('mouseover', onMouseOver, true)
     win.removeEventListener('mouseout', onMouseOut, true)
     doc.removeEventListener('focusin', onFocusIn, true)
+    doc.removeEventListener('focusout', checkPage, true)
     if (proto) {
       proto.focus = origFocus
       proto.blur = origBlur
