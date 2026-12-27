@@ -251,6 +251,7 @@ describe('what a guest gets of the host\u2019s panes (sharePanels.js)', () => {
     expect(checkUsage({ providers: [{ id: 'claude', plan: 'Max', windows: [{ label: '5-hour', usedPct: 142, resetsAt: 5, accountId: 'a' }], status: 'ok', updatedAt: 9, email: 'ada@example.com', accountId: 'acct-1' }] })).toEqual({
       providers: [{ id: 'claude', plan: 'Max', windows: [{ label: '5-hour', usedPct: 100, resetsAt: 5 }], status: 'ok', updatedAt: 9 }]
     })
+    expect(checkUsage({ providers: [{ id: 'claude', windows: [], status: 'ok', updatedAt: 9, breakdown: { asOf: 7, secret: 1, rows: [{ label: 'Chat', pct: 140, extra: 1 }, { label: '', pct: 5 }, { pct: 5 }, null] } }] }).providers[0].breakdown).toEqual({ asOf: 7, rows: [{ label: 'Chat', pct: 100 }] })
     expect(checkUsage({ providers: [{ id: 'x y', windows: [] }] })).toEqual({ providers: [] })
     expect(checkUsage(null)).toBe(null)
   })

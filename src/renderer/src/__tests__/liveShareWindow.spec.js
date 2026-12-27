@@ -72,6 +72,7 @@ function setup() {
     setMaximized: (id) => (maximizedId.value = id),
     makeWorkspace: (name) => reactive({ id: `ws-${++made + 100}`, name, tree: null, activeId: null, cwd: null }),
     selectWorkspace: (id) => (currentWsId.value = id),
+    listProject: vi.fn(),
     removeWorkspace: vi.fn((id) => (workspaces.value = workspaces.value.filter((w) => w.id !== id))),
     findLeaf: (id) => (id === 'pane-gone' ? null : { id, title: id === 'pane-agent' ? 'Claude Code' : 'PowerShell', kind: id === 'pane-agent' ? 'agent' : 'shell' }),
     closeLeaf: vi.fn(),
@@ -281,6 +282,8 @@ describe('Live Share in the window, as a guest of several projects', () => {
     expect(wsOf('ws-b').name).toBe('api — Ada')
     expect(t.currentWsId.value).toBe(first.id)
     expect(t.toasts.at(-1)).toBe('Ada now shares api with you.')
+    // Both join the sidebar's project filter.
+    expect(t.deps.listProject.mock.calls).toEqual([[first.id, true], [wsOf('ws-b').id, true]])
     // A page of this computer opened in ws-b.
     const page = reactive({ type: 'leaf', id: 'pane-web', kind: 'browser', title: 'localhost' })
     wsOf('ws-b').tree = reactive({ type: 'split', id: 's', dir: 'row', sizes: [50, 50], children: [wsOf('ws-b').tree, page] })
@@ -289,6 +292,7 @@ describe('Live Share in the window, as a guest of several projects', () => {
     await flush()
     expect(wsOf('ws-b')).toBe(undefined)
     expect(t.deps.removeWorkspace).toHaveBeenCalledWith(b.id, true, true)
+    expect(t.deps.listProject).toHaveBeenLastCalledWith(b.id, false)
     expect(t.deps.adoptLeaves).toHaveBeenCalledWith([page])
     expect(t.toasts.at(-1)).toBe('Ada no longer shares api with you.')
     expect(t.seeded['pane-ls1-b']).toBe(undefined)

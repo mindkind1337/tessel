@@ -18,7 +18,7 @@ import SidePanel from './components/SidePanel.vue'
 import WorkspaceSidebar from './components/WorkspaceSidebar.vue'
 import WorktreeCleanupDialog from './components/sidebar/WorktreeCleanupDialog.vue'
 import StatusBar from './components/StatusBar.vue'
-import { buildProjectCards, cardTargetPane, portProbes, orderWorkspaces } from './sidebarModel'
+import { buildProjectCards, cardTargetPane, filterWithProject, portProbes, orderWorkspaces } from './sidebarModel'
 import { listsChildren } from './agentChildrenFeed'
 import { createProjectWorktrees } from './projectWorktrees'
 import { prAgentTargets } from './prAgentTargets'
@@ -3042,6 +3042,7 @@ const liveShare = createLiveShareWindow({
   makeWorkspace,
   selectWorkspace,
   removeWorkspace,
+  listProject: (id, shown) => (settings.sidebarFilterRepoIds = filterWithProject(settings.sidebarFilterRepoIds, id, shown)),
   findLeaf,
   closeLeaf,
   launch: (spec, targetId, where) => launch(spec, targetId, where),
@@ -3101,6 +3102,7 @@ const liveShare = createLiveShareWindow({
     ws.tree = leaves.length === 1 ? leaves[0] : makeSplit('row', leaves, leaves.map(() => 100 / leaves.length))
     ws.activeId = leaves[0].id
     workspaces.value.push(ws)
+    settings.sidebarFilterRepoIds = filterWithProject(settings.sidebarFilterRepoIds, ws.id, true)
   }
 })
 // The Live Share dialog: open, and where it opens (its tab, its Share

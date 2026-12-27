@@ -2,6 +2,7 @@
 // workspaces (the project folder and each task copy) -> agents/terminals.
 import { describe, it, expect } from 'vitest'
 import {
+  filterWithProject,
   paneDotState,
   buildProjectCards,
   buildSidebarRows,
@@ -360,4 +361,11 @@ describe('projects in your order (drag, Alt+Up/Down)', () => {
     expect(orderWorkspaces(ws, ['b', 'nope']).map((w) => w.id)).toEqual(['b', 'a', 'c'])
     expect(orderWorkspaces(ws, ['c', 'a', 'b'])[0]).toBe(ws[2]) // the same objects
   })
+})
+
+it('a project that comes by itself joins a set project filter; with none set, every project stays shown', () => {
+  expect(filterWithProject(['a'], 'live', true)).toEqual(['a', 'live'])
+  expect(filterWithProject(['a', 'live'], 'live', true)).toEqual(['a', 'live'])
+  expect(filterWithProject([], 'live', true)).toEqual([])
+  expect(filterWithProject(['a', 'live'], 'live', false)).toEqual(['a'])
 })

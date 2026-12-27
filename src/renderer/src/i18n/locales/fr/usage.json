@@ -98,8 +98,9 @@
       "reset": "Réinitialiser",
       "signedIn": "Où vous êtes connecté…",
       "signedInHint": "Chaque endroit où Tessel voit vos comptes connectés : ce PC, WSL et vos hôtes SSH",
-      "otherAccounts": "Autres comptes",
       "otherExpired": "Pas utilisé récemment",
+      "otherSignInHint": "Ce compte est déconnecté ici. Son utilisation s'affichera une fois reconnecté.",
+      "otherExpiredHint": "Ce compte n'a pas été utilisé récemment, donc sa connexion a expiré. Son utilisation pourra être relue dès qu'un agent s'en servira.",
       "noLimits": "Aucune limite d’utilisation",
       "noSubscriptionHint": "Ce compte Claude n’a pas d’abonnement : Anthropic n’affiche donc aucune limite d’utilisation pour lui.",
       "noLimitsHint": "Anthropic n’affiche aucune limite d’utilisation pour ce compte Claude."

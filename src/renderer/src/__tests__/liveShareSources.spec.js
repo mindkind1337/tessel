@@ -196,8 +196,8 @@ describe("the usage menu's section of the host's usage", () => {
     expect(claude.text()).toContain('42%')
     expect(section.get('[data-test="usage-host-row-codex"]').text()).toContain('The host needs to sign in again')
     for (const secret of ['ana@example.com', 'acct-secret-1', 'acct-1', 'Work account', 'token expired', 'ACME', '12']) expect(section.text()).not.toContain(secret)
-    // Nothing to act with in it.
-    expect(section.findAll('button')).toHaveLength(0)
+    // Nothing to act with in it: its rows only open their panel.
+    expect(section.findAll('button').every((b) => b.attributes('data-test').startsWith('usage-row-host:'))).toBe(true)
     expect(section.find('[data-test="usage-refresh"]').exists()).toBe(false)
     expect(section.find('[data-test="usage-manage-accounts"]').exists()).toBe(false)
     expect(section.find('[data-test="usage-details"]').exists()).toBe(false)
@@ -223,6 +223,24 @@ describe("the usage menu's section of the host's usage", () => {
     expect(row('codex')).toContain('Codex')
     expect(row('codex')).toContain('Pro')
     for (const id of ['antigravity', 'cursor', 'grok']) expect(row(id)).not.toMatch(new RegExp(`^${id}`))
+    w.unmount()
+  })
+  it('a host\u2019s row opens its panel: every limit and its week by category, nothing to sign in to or manage', async () => {
+    const hostUsage = { providers: [
+      { id: 'claude', plan: 'Max 5x', windows: [{ label: '5-hour', usedPct: 19 }, { label: 'Weekly', usedPct: 64 }], status: 'ok', updatedAt: Date.now(), breakdown: { asOf: Date.now(), rows: [{ label: 'Claude Code', pct: 80, account: 'x' }, { label: 'a@b.test\u0000', pct: 20 }] } },
+      { id: 'gemini', windows: [], status: 'signin' }
+    ] }
+    const w = await openMenu({ hostUsage, hostName: 'Ana' })
+    const panel = () => w.find('[data-test="usage-account-flyout"]')
+    await w.get('[data-test="usage-row-host:claude"]').trigger('click')
+    expect(panel().text()).toContain('Ana\u2019s usage')
+    expect(panel().findAll('[role="meter"]').map((m) => m.attributes('aria-valuenow'))).toEqual(['19', '64'])
+    expect(panel().get('[data-test="usage-account-breakdown"]').text()).toMatch(/Claude Code\s*80%/)
+    expect(panel().findAll('.usage-breakdown-row')).toHaveLength(1)
+    expect(panel().find('footer').exists()).toBe(false)
+    await w.get('[data-test="usage-row-host:gemini"]').trigger('click')
+    expect(panel().text()).toContain('The host needs to sign in again')
+    expect(panel().find('button.usage-text-button').exists()).toBe(false)
     w.unmount()
   })
   it('Detailed / Compact is a local view choice, applied to the section too', async () => {

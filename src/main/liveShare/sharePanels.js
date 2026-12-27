@@ -408,7 +408,13 @@ export function checkUsage(data) {
       if (!isObj(w) || typeof w.usedPct !== 'number' || !Number.isFinite(w.usedPct)) continue
       windows.push({ label: oneLine(w.label, 70), usedPct: Math.min(100, Math.max(0, w.usedPct)), resetsAt: time(w.resetsAt) })
     }
-    providers.push({ id: p.id, plan: oneLine(p.plan, 40) || null, windows, status: USAGE_STATUSES.includes(p.status) ? p.status : 'error', updatedAt: time(p.updatedAt) })
+    // Claude's share of the week by category.
+    const rows = []
+    for (const r of (isObj(p.breakdown) && Array.isArray(p.breakdown.rows) ? p.breakdown.rows : []).slice(0, 20)) {
+      const label = isObj(r) ? oneLine(r.label, 70) : ''
+      if (label && typeof r.pct === 'number' && Number.isFinite(r.pct)) rows.push({ label, pct: Math.min(100, Math.max(0, r.pct)) })
+    }
+    providers.push({ id: p.id, plan: oneLine(p.plan, 40) || null, windows, status: USAGE_STATUSES.includes(p.status) ? p.status : 'error', updatedAt: time(p.updatedAt), ...(rows.length ? { breakdown: { asOf: time(p.breakdown.asOf), rows } } : {}) })
   }
   return { providers }
 }

@@ -50,7 +50,7 @@ function claudeLive() {
       { label: 'Weekly', usedPct: 87, resetsAt: EPOCH + 86_400_000 },
       { label: 'Sonnet weekly', usedPct: 56, resetsAt: null }
     ],
-    breakdown: { asOf: EPOCH, rows: [{ label: 'Work laptop account', pct: 40 }] },
+    breakdown: { asOf: EPOCH, rows: [{ label: 'Claude Code', pct: 40, accountId: 'acct_7f3a9c2e1b' }] },
     extraUsage: { currency: 'USD', decimals: 2, used: 1234, limit: 5000, pct: 24.68, limitReached: false }
   }
 }
@@ -91,7 +91,13 @@ function extraLive(provider = 'gemini') {
 const KEYS = ['id', 'plan', 'windows', 'status', 'updatedAt']
 const WINDOW_KEYS = ['label', 'usedPct', 'resetsAt']
 function expectShape(item) {
-  expect(Object.keys(item).sort()).toEqual([...KEYS].sort())
+  // Claude's week by category: names and percentages, when the reading has it.
+  const { breakdown, ...rest } = item
+  expect(Object.keys(rest).sort()).toEqual([...KEYS].sort())
+  if (breakdown) {
+    expect(Object.keys(breakdown).sort()).toEqual(['asOf', 'rows'])
+    for (const row of breakdown.rows) expect(Object.keys(row).sort()).toEqual(['label', 'pct'])
+  }
   expect(USAGE_STATUSES.concat('unavailable')).toContain(item.status)
   for (const w of item.windows) expect(Object.keys(w).sort()).toEqual([...WINDOW_KEYS].sort())
 }
@@ -122,7 +128,8 @@ describe('Live Share usage: the allowlist', () => {
         { label: 'Sonnet weekly', usedPct: 56, resetsAt: null }
       ],
       status: 'ok',
-      updatedAt: EPOCH
+      updatedAt: EPOCH,
+      breakdown: { asOf: EPOCH, rows: [{ label: 'Claude Code', pct: 40 }] }
     })
     const codex = usageFromResult(codexLive(), EPOCH)
     expectShape(codex)
@@ -146,6 +153,10 @@ describe('Live Share usage: the allowlist', () => {
     }
     // Another account's read (the selection changed meanwhile): never shown.
     expect(usageFromResult(failure('stale'), EPOCH)).toBe(null)
+    // Claude's week by category goes too: names and percentages only.
+    const shared = usageFromResult({ ...claudeLive(), breakdown: { asOf: EPOCH, rows: [{ label: 'Claude Code', pct: 80.126, cost: 5 }, { label: 'fixture@example.invalid', pct: 10 }, { label: 'Chat', pct: Infinity }] }, extraUsage: { used: 500 } }, EPOCH)
+    expect(shared.breakdown).toEqual({ asOf: EPOCH, rows: [{ label: 'Claude Code', pct: 80.13 }] })
+    expect(shared).not.toHaveProperty('extraUsage')
     expect(usageFromResult({ ok: true, provider: 'someone-else', windows: [] })).toBe(null)
     expect(usageFromResult(null)).toBe(null)
   })

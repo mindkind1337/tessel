@@ -12,7 +12,8 @@
 // used, reset time), a status (ok, stale, signin, unsupported, error) and
 // when it was read. It is built field by field (an allowlist), so account
 // ids, account labels, emails, organisations, credits, reset tickets, paid
-// extra usage, history and error text never reach a guest, nor any field the
+// extra usage, history and error text never reach a guest; Claude's share of
+// the week by category (names and percentages) does, nor any field the
 // host's readings gain later. Labels and plans are short plain names; one
 // that looks like anything else (an address, a key) is dropped.
 //
@@ -38,7 +39,7 @@ export const LOCAL_USAGE_TTL_MS = 60 * 1000
 export const USAGE_RECHECK_MS = 60 * 1000
 const FRESHNESS_STEP_MS = 5 * 60 * 1000
 export const USAGE_STATUSES = Object.freeze(['ok', 'stale', 'signin', 'unsupported', 'error'])
-export const USAGE_LIMITS = Object.freeze({ windows: 16, label: 70, plan: 40 })
+export const USAGE_LIMITS = Object.freeze({ windows: 16, label: 70, plan: 40, rows: 20 })
 
 const PROVIDER_IDS = USAGE_PROVIDERS.map((p) => p.id)
 // The codes of a read that needs the host to sign in again (UsageMenu.vue's
@@ -95,6 +96,19 @@ function cleanWindows(raw, labels = null) {
   return { list, stale }
 }
 
+// This week's usage by category (providerUsage.js claudeBreakdown) -> {
+// asOf, rows: [{ label, pct }] }, or null.
+function cleanBreakdown(raw) {
+  if (!object(raw) || !Array.isArray(raw.rows)) return null
+  const rows = []
+  for (const row of raw.rows.slice(0, USAGE_LIMITS.rows)) {
+    const label = plainName(row?.label, USAGE_LIMITS.label)
+    if (label === null || typeof row.pct !== 'number' || !Number.isFinite(row.pct)) continue
+    rows.push({ label, pct: Math.round(Math.min(100, Math.max(0, row.pct)) * 100) / 100 })
+  }
+  return rows.length ? { asOf: usageTime(raw.asOf), rows } : null
+}
+
 const cleanPlan = (value) => plainName(value, USAGE_LIMITS.plan)
 
 // One result as the window gets it (a read, a live reading, a reading kept
@@ -105,12 +119,14 @@ export function usageFromResult(result, now = Date.now()) {
   const id = result.provider
   if (result.ok === true) {
     const windows = cleanWindows(result.windows)
+    const breakdown = cleanBreakdown(result.breakdown)
     return {
       id,
       plan: cleanPlan(result.plan),
       windows: windows.list,
       status: result.kept === true || result.stale === true || windows.stale ? 'stale' : 'ok',
-      updatedAt: usageTime(result.observedAt) ?? now
+      updatedAt: usageTime(result.observedAt) ?? now,
+      ...(breakdown ? { breakdown } : {})
     }
   }
   const code = typeof result.code === 'string' ? result.code : ''
@@ -165,7 +181,7 @@ export function usageFromLocal(local, now = Date.now()) {
 // What is compared to decide a push: the content, with its age in steps.
 export function usageContentKey(payload) {
   const list = Array.isArray(payload?.providers) ? payload.providers : []
-  return JSON.stringify(list.map((p) => [p.id, p.plan, p.status, p.windows, Math.floor((p.updatedAt || 0) / FRESHNESS_STEP_MS)]))
+  return JSON.stringify(list.map((p) => [p.id, p.plan, p.status, p.windows, p.breakdown || null, Math.floor((p.updatedAt || 0) / FRESHNESS_STEP_MS)]))
 }
 
 // cache() -> { hidden: [provider ids], entries: { [id]: usagePoller entry } }

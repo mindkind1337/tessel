@@ -221,7 +221,8 @@ function columnName(column) {
 // (optional: taskHistory.js records), historyShown() (optional: the Task
 // history tab is on screen). Phase 2c: pageGuest(paneId) (its page's
 // webContents id, reactive), activityOf(wsId) -> { events, teams },
-// activityRev() (liveShareWindowFeeds.js).
+// activityRev() (liveShareWindowFeeds.js). listProject(id, shown) (optional: a
+// host's project came or went, for the sidebar's project filter).
 const OFF_HOST = () => ({ state: 'off', projectIds: [], invites: [], guests: [], offline: [], trusted: [], presence: [], progress: null, error: null })
 export function createLiveShareWindow(deps) {
   // Plain arguments only (liveShareBridge.js): a reactive object sent as is
@@ -1159,6 +1160,7 @@ export function createLiveShareWindow(deps) {
       hiddenTabs.delete(ws.liveShare.project)
     }
     deps.removeWorkspace(ws.id, true, true)
+    deps.listProject?.(ws.id, false)
   }
 
   // A pane the host has in chat mode: no terminal here, its conversation
@@ -1206,6 +1208,8 @@ export function createLiveShareWindow(deps) {
         ws = deps.makeWorkspace(name ? guestWsName(name, s.host) : t('liveShare.wsName', '{{host}} · Live Share', { host: s.host || '?' }))
         ws.liveShare = { session: s.session, host: s.host, project: p.id, projectName: name }
         deps.workspaces().push(ws)
+        // Never hidden by a project filter set before it came.
+        deps.listProject?.(ws.id, true)
         // Your first one opens; one shared with you later is said.
         if (first && p === projects[0]) deps.selectWorkspace(ws.id)
         else if (!first) deps.showToast(t('liveShare.toast.hostAddedProject', '{{host}} now shares {{project}} with you.', { host: s.host || '?', project: name || '?' }), { timeout: 6000 })

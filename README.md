@@ -580,6 +580,8 @@ like VS Code Live Share:
   the same six-digit code, so you can check who it is.
   That request lists the projects you share, the invitation's ticked;
   **Add a project** there shares one more of yours and ticks it for them.
+  On their side, a project shared with them joins the sidebar's list, even when
+  they show only some projects.
   The Share window is one page, like a document's Share dialog: who asks to
   come in (always on top), the projects you share and only those (**Add a
   project** opens a search over all your projects, grouped by computer and SSH
@@ -628,15 +630,16 @@ like VS Code Live Share:
   SHA-256), and everything is end-to-end encrypted, so the tunnel only
   carries ciphertext.
 - With the **Usage** right, a guest also sees your plans, how much of each is
-  used and when they reset; never your accounts or email addresses.
+  used and when they reset, each in a panel of its own with Claude's share of
+  the week by category; never your accounts, email addresses or what you paid.
 
 ### Usage and search
 
 - **Usage meter**: the quotas of Claude, Codex and other providers (5-hour and
   weekly windows, plan, reset times), refreshed every 2 minutes and live from
   running chats; the icon turns yellow at 60 % and red at 80 %. With several
-  Claude or Codex accounts signed in on this computer, the menu shows each one's
-  limits, not only the selected one's (read when you open the menu). Antigravity's
+  Claude or Codex accounts signed in on this computer, each one has its own
+  row and limits in the menu (read when you open it). Antigravity's
   plan comes from the Antigravity app; one it has not updated for a week is
   not shown, since it may have changed.
 - **Session search** (opt-in): find a conversation by what was said in it,

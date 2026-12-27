@@ -16,7 +16,6 @@ import ThemedSelect from './ui/ThemedSelect.vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import BrandIcon from './BrandIcon.vue'
-import UsageOtherAccounts from './UsageOtherAccounts.vue'
 import { settings } from '../settings'
 import { displayedUsagePercent, usagePercentLabel } from '../usagePercent'
 import { loadUsageProviders } from '../usageProviders'
@@ -165,8 +164,8 @@ async function loadAccounts() {
 }
 // --- The other signed-in accounts (main's otherAccountsUsage.js) ---------------
 // Accounts can work at the same time, in different projects: each one's limits
-// are shown under its provider, read when the menu opens (at most every 5
-// minutes) and with the refresh button.
+// are a row of their own after the provider's, which opens like it. Read when
+// the menu opens (at most every 5 minutes) and with the refresh button.
 const others = ref([])
 const othersBusy = ref(false)
 let othersRequest = 0
@@ -193,6 +192,15 @@ function otherNote(row) {
   if (row.status === 'error') return t('usage.menu.couldNotRead', 'Usage could not be read')
   return ''
 }
+// The same in a sentence, once the account is opened.
+function otherHint(row) {
+  if (row.status === 'expired')
+    return t('usage.menu.otherExpiredHint', 'This account has not been used lately, so its sign-in has expired. Its usage can be read again once an agent uses it.')
+  if (row.status === 'signin')
+    return t('usage.menu.otherSignInHint', 'This account is signed out here. Its usage shows once you sign in again.')
+  if (row.status === 'no-limits') return t('usage.menu.noLimitsHint', 'Anthropic shows no usage limits for this Claude account.')
+  return (typeof row.error === 'string' && row.error) || otherNote(row) || t('usage.menu.hostNoReading', 'No reading yet')
+}
 const otherRows = computed(() => {
   const out = {}
   for (const row of others.value) {
@@ -201,20 +209,14 @@ const otherRows = computed(() => {
     if (!row || accountId === selectedAccount(row.provider)) continue
     const provider = providerAccounts(row.provider)
     const known = accountId === null ? provider?.system : provider?.accounts?.find((account) => account.id === accountId)
-    const agent = { ...row, id: row.provider }
-    const best = summaryWindow(agent)
-    const view = (w) => ({ pct: Math.round(shownPct(w.usedPct)), level: level(w.usedPct), stale: stale(agent, w) })
     ;(out[row.provider] ||= []).push({
       key: `${row.provider}:${accountId}`, // i18n-ignore
+      agent: { ...row, id: row.provider },
       name: accountId === null ? systemAccountName(known || row) : savedAccountName({ label: row.label, email: row.email }),
       plan: (row.provider === 'claude' && planInfo(known?.subscription)?.short) || planText(row.plan) || '',
       note: otherNote(row),
-      noteTitle: typeof row.error === 'string' ? row.error : '',
-      summary: best
-        ? { ...view(best), title: summaryTitle(agent), reset: stale(agent, best) ? t('usage.menu.lastSeen', 'last seen') : shortReset(best.resetsAt) }
-        : null,
-      windows: windows(agent).map((w) => ({ ...view(w), label: windowLabel(w.label), meta: shortReset(w.resetsAt) })),
-      updated: updatedText(agent)
+      hint: otherHint(row),
+      own: true
     })
   }
   return out
@@ -827,7 +829,7 @@ function lockedText(w) {
 }
 // Claude: this week's usage by category (seven_day_breakdown).
 const breakdown = computed(() => {
-  const value = detailAgent.value?.breakdown
+  const value = (detailAgent.value || detailOther.value?.agent)?.breakdown
   const rows = (Array.isArray(value?.rows) ? value.rows : [])
     .filter(
       (row) =>
@@ -1050,7 +1052,20 @@ const emptyTitle = () => t('usage.menu.buttonTitleEmpty', "Usage of your agents'
 // Only the fields hostUsage.js keeps (never an account), shown with the view
 // chosen here (Detailed / Compact); nothing in it reads, signs in or resets.
 const hostProviders = computed(() => cleanHostUsage(props.hostUsage).filter((p) => p.status !== 'unsupported'))
+// Each as a row that opens its panel (key: never a provider's own id).
+const hostRows = computed(() =>
+  hostProviders.value.map((p) => ({ key: `host:${p.id}`, agent: p, name: hostTitle.value, note: p.windows.length ? '' : hostStatusText(p), hint: hostStatusText(p), own: false })) // i18n-ignore
+)
 const hostTitle = computed(() => t('usage.menu.hostUsage', '{{host}}’s usage', { host: props.hostName || t('usage.menu.theHost', 'The host') }))
+// Or a read-only row opened (selectedProvider then holds its key): another
+// account of yours, or a provider of the Live Share host's.
+const detailOther = computed(() =>
+  [...Object.values(otherRows.value).flat(), ...hostRows.value].find((row) => row.key === selectedProvider.value)
+)
+// Its row went (selected, signed out): its panel does not stay open on nothing.
+watch(detailOther, (row, before) => {
+  if (!row && before?.key === selectedProvider.value) closeProvider()
+})
 const hostUpdated = computed(() => updatedText({ updatedAt: latestUpdate(hostProviders.value) }))
 // A provider the host could not read: a fixed label for why (its own words
 // never come).
@@ -1161,7 +1176,8 @@ function hostStatusText(p) {
           </button>
         </p>
         <p v-if="accountNotice" class="usage-account-notice" role="status">{{ accountNotice }}</p>
-        <section v-for="a in agents" :key="a.id" class="usage-agent" data-test="usage-agent">
+        <template v-for="a in agents" :key="a.id">
+        <section class="usage-agent" data-test="usage-agent">
           <button
             type="button"
             class="usage-roster-row"
@@ -1237,7 +1253,6 @@ function hostStatusText(p) {
               />
             </svg>
           </button>
-          <UsageOtherAccounts v-if="mode === 'compact' && otherRows[a.id]" class="usage-others" :rows="otherRows[a.id]" />
           <div v-if="mode === 'detailed'" class="usage-provider-detail">
             <p v-if="!windows(a).length" class="usage-none">{{ noLimits(a.id) ? noLimitsText(a.id) : unavailableText(a) }}</p>
             <div
@@ -1269,9 +1284,55 @@ function hostStatusText(p) {
             <p v-if="a.observedAt && windows(a).length" class="usage-observed">
               {{ observedText(a.observedAt) }}
             </p>
-            <UsageOtherAccounts v-if="otherRows[a.id]" class="usage-others-full" :rows="otherRows[a.id]" full />
           </div>
         </section>
+        <!-- Its other signed-in accounts: a row each, like its own. -->
+        <section v-for="r in otherRows[a.id] || []" :key="r.key" class="usage-agent" data-test="usage-other-account">
+          <button
+            type="button"
+            class="usage-roster-row"
+            :data-test="'usage-row-' + r.key"
+            :aria-expanded="expandedFor(r.key)"
+            :aria-controls="expandedFor(r.key) ? 'usage-provider-flyout' : undefined"
+            @click="toggleProvider(r.key)"
+          >
+            <span class="usage-brand"><BrandIcon :kind="a.id" :size="16" :label="agentName(a)" /></span>
+            <span class="usage-roster-name"
+              >{{ agentName(a) }}<span v-if="r.plan" class="usage-plan"> &middot; {{ r.plan }}</span
+              ><span class="usage-roster-account" :title="r.name">{{ r.name }}</span></span
+            >
+            <span
+              v-if="mode === 'compact' && summaryWindow(r.agent)"
+              class="usage-summary"
+              :class="{ stale: stale(r.agent, summaryWindow(r.agent)) }"
+              :title="summaryTitle(r.agent)"
+            >
+              <span v-if="stale(r.agent, summaryWindow(r.agent))" class="usage-old">{{ t('usage.menu.lastSeen', 'last seen') }}</span>
+              <span v-else-if="shortReset(summaryWindow(r.agent).resetsAt)" class="usage-countdown">{{ shortReset(summaryWindow(r.agent).resetsAt) }}</span>
+              <span class="usage-summary-pct" :class="'usage-level-' + level(summaryWindow(r.agent).usedPct)">{{ shownPct(summaryWindow(r.agent).usedPct) }}%</span>
+            </span>
+            <span v-else-if="!windows(r.agent).length" class="usage-no-data">{{ r.note }}</span>
+            <svg class="usage-chevron" :class="{ expanded: expandedFor(r.key) }" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <div v-if="mode === 'detailed'" class="usage-provider-detail">
+            <p v-if="!windows(r.agent).length" class="usage-none">{{ r.hint }}</p>
+            <div v-for="w in windows(r.agent)" :key="w.label" class="usage-window" :class="{ stale: stale(r.agent, w) }">
+              <div class="usage-line">
+                <span>{{ windowLabel(w.label) }}</span><span class="usage-pct" :class="'usage-level-' + level(w.usedPct)">{{ shownPct(w.usedPct) }}%</span>
+              </div>
+              <div class="usage-bar">
+                <div class="usage-fill" :class="level(w.usedPct)" :style="{ width: shownPct(w.usedPct) + '%' }"></div>
+              </div>
+              <div class="usage-reset">
+                {{ resetText(w.resetsAt) }}<span v-if="stale(r.agent, w)"> &middot; {{ t('usage.menu.lastKnownReadingLower', 'last known reading') }}</span>
+              </div>
+            </div>
+            <p v-if="r.agent.observedAt && windows(r.agent).length" class="usage-observed">{{ observedText(r.agent.observedAt) }}</p>
+          </div>
+        </section>
+        </template>
         <!-- A Live Share host's usage: read only (no refresh, accounts,
              reset or history), with when the host last read it. -->
         <section v-if="hostUsage" class="usage-host" data-test="usage-host">
@@ -1280,7 +1341,14 @@ function hostStatusText(p) {
           </header>
           <p v-if="!hostProviders.length" class="notif-empty">{{ t('usage.menu.hostEmpty', 'The host has no usage to show yet.') }}</p>
           <div v-for="a in hostProviders" :key="a.id" class="usage-agent" :data-test="'usage-host-row-' + a.id">
-            <div class="usage-roster-row usage-host-row">
+            <button
+              type="button"
+              class="usage-roster-row"
+              :data-test="'usage-row-host:' + a.id"
+              :aria-expanded="expandedFor('host:' + a.id)"
+              :aria-controls="expandedFor('host:' + a.id) ? 'usage-provider-flyout' : undefined"
+              @click="toggleProvider('host:' + a.id)"
+            >
               <span class="usage-brand"
                 ><BrandIcon :kind="a.id === 'opencode-go' ? 'opencode' : a.id" :size="16" :label="agentName(a)"
               /></span>
@@ -1293,7 +1361,10 @@ function hostStatusText(p) {
                 <span class="usage-summary-pct" :class="'usage-level-' + level(summaryWindow(a).usedPct)">{{ shownPct(summaryWindow(a).usedPct) }}%</span>
               </span>
               <span v-else-if="!a.windows.length" class="usage-no-data">{{ hostStatusText(a) }}</span>
-            </div>
+              <svg class="usage-chevron" :class="{ expanded: expandedFor('host:' + a.id) }" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
             <div v-if="mode === 'detailed'" class="usage-provider-detail">
               <p v-if="!a.windows.length" class="usage-none">{{ hostStatusText(a) }}</p>
               <div v-for="w in a.windows" :key="w.label" class="usage-window" :class="{ stale: stale(a, w) }">
@@ -1568,10 +1639,6 @@ function hostStatusText(p) {
         >
           {{ resetNotice }}
         </p>
-        <div v-if="otherRows[detailAgent.id]" class="usage-flyout-accounts" data-test="usage-flyout-others">
-          <h4>{{ t('usage.menu.otherAccounts', 'Other accounts') }}</h4>
-          <UsageOtherAccounts :rows="otherRows[detailAgent.id]" full />
-        </div>
         <div v-if="providerAccounts(detailAgent.id)" class="usage-flyout-accounts">
           <h4
             v-text="t('usage.menu.agentAccount', '{{name}} account', { name: agentName(detailAgent) })"
@@ -1647,6 +1714,74 @@ function hostStatusText(p) {
           data-test="usage-provider-manage-accounts"
           @click="(closeMenu(), emit('accounts'))"
         >
+          <span>{{ t('usage.menu.manageAccounts', 'Manage accounts') }}</span><span aria-hidden="true">&rsaquo;</span>
+        </button>
+      </footer>
+    </section>
+    <!-- Another account of a provider: its limits, read only. -->
+    <section
+      v-else-if="open && detailOther"
+      id="usage-provider-flyout"
+      class="notif-menu usage-roster usage-flyout"
+      :class="{ stacked }"
+      :style="flyoutPosition"
+      role="dialog"
+      :aria-label="t('usage.menu.agentUsage', '{{name}} usage', { name: detailOther.name })"
+      data-test="usage-account-flyout"
+    >
+      <header class="usage-flyout-head">
+        <button type="button" class="usage-back" :aria-label="t('usage.menu.back', 'Back to all agents')" data-test="usage-account-back" @click="closeProvider">
+          &lsaquo;
+        </button>
+        <div class="usage-flyout-title">
+          <strong><BrandIcon :kind="detailOther.agent.id === 'opencode-go' ? 'opencode' : detailOther.agent.id" :size="16" :label="agentName(detailOther.agent)" />{{ agentName(detailOther.agent) }}</strong>
+          <span class="usage-flyout-account">{{ detailOther.name }}</span>
+          <span>{{ updatedText(detailOther.agent) }}</span>
+        </div>
+      </header>
+      <div class="usage-flyout-body">
+        <p v-if="detailOther.note || !windows(detailOther.agent).length" class="usage-none" data-test="usage-account-hint">
+          {{ detailOther.hint }}
+          <button v-if="detailOther.own && detailOther.agent.status === 'signin' && hasAccounts" type="button" class="usage-text-button" @click="signInAgain">
+            {{ t('usage.menu.signInAgain', 'Sign in again') }}
+          </button>
+        </p>
+        <div v-for="w in windows(detailOther.agent)" :key="w.label" class="usage-window usage-flyout-window" :class="{ stale: stale(detailOther.agent, w) }">
+          <div class="usage-line">
+            <span>{{ windowLabel(w.label) }}</span>
+          </div>
+          <div class="usage-bar" role="meter" :aria-label="quotaText(w.label)" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="shownPct(w.usedPct)">
+            <div class="usage-fill" :class="level(w.usedPct)" :style="{ width: shownPct(w.usedPct) + '%' }"></div>
+          </div>
+          <div class="usage-flyout-window-meta">
+            <span class="usage-pct" :class="'usage-level-' + level(w.usedPct)">{{ pctLabel(w.usedPct) }}</span
+            ><span
+              v-if="shortReset(w.resetsAt)"
+              v-text="
+                stale(detailOther.agent, w)
+                  ? t('usage.menu.lastKnownReading', 'Last known reading')
+                  : t('usage.menu.resetsIn', 'Resets in {{time}}', { time: shortReset(w.resetsAt) })
+              "
+            ></span>
+          </div>
+        </div>
+        <div v-if="breakdown" class="usage-breakdown" data-test="usage-account-breakdown">
+          <div class="usage-section-head">
+            <h4>{{ t('usage.menu.weekShare', "Share of this week's usage") }}</h4>
+            <span v-if="Number.isFinite(breakdown.asOf)">{{ asOfText(breakdown.asOf) }}</span>
+          </div>
+          <p class="usage-breakdown-hint">{{ t('usage.menu.weekShareHint', 'Where your usage went, not how much of your limit is used.') }}</p>
+          <div v-for="(row, index) in breakdown.rows" :key="index" class="usage-breakdown-row">
+            <span class="usage-breakdown-label" :title="row.label">{{ row.label }}</span
+            ><span class="usage-breakdown-pct">{{ Math.round(row.pct) }}%</span>
+            <div class="usage-bar">
+              <div class="usage-fill ok" :style="{ width: row.pct + '%' }"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer v-if="hasAccounts && detailOther.own" class="usage-roster-foot">
+        <button type="button" @click="(closeMenu(), emit('accounts'))">
           <span>{{ t('usage.menu.manageAccounts', 'Manage accounts') }}</span><span aria-hidden="true">&rsaquo;</span>
         </button>
       </footer>
@@ -2020,11 +2155,6 @@ function hostStatusText(p) {
   font-size: 10px;
   color: var(--text-dim);
 }
-.usage-host-row,
-.usage-host-row:hover {
-  background: transparent;
-  cursor: default;
-}
 .usage-brand {
   flex: 0 0 23px;
   width: 23px;
@@ -2052,14 +2182,10 @@ function hostStatusText(p) {
   font-size: 10.5px;
   font-weight: 400;
 }
-/* Under the provider's name, their figures under its own. */
-.usage-others {
-  padding: 1px 34px 9px 45px;
-}
-.usage-others-full {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+.usage-flyout-account {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-plan {
   color: var(--text-dim);

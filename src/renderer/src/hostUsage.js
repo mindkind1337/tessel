@@ -7,7 +7,7 @@
 //   status: 'ok' | 'stale' | 'signin' | 'unsupported' | 'error'
 //
 // -> [{ id, plan, windows: [{ label, usedPct, resetsAt }], status,
-//       updatedAt, stale }]
+//       updatedAt, stale, breakdown: { asOf, rows: [{ label, pct }] } | absent }]
 export const HOST_USAGE_STATUSES = ['ok', 'stale', 'signin', 'unsupported', 'error']
 const MAX_PROVIDERS = 16
 const MAX_WINDOWS = 8
@@ -36,7 +36,12 @@ export function cleanHostUsage(snapshot) {
       windows.push({ label, usedPct, resetsAt: time(w.resetsAt) })
     }
     const status = HOST_USAGE_STATUSES.includes(p.status) ? p.status : 'error'
-    out.push({ id, plan: text(p.plan, 40), windows, status, updatedAt: time(p.updatedAt), stale: status === 'stale' })
+    const rows = []
+    for (const r of (p.breakdown && Array.isArray(p.breakdown.rows) ? p.breakdown.rows : []).slice(0, 20)) {
+      const label = text(r && r.label, 60)
+      if (label && typeof r.pct === 'number' && Number.isFinite(r.pct)) rows.push({ label, pct: Math.min(100, Math.max(0, r.pct)) })
+    }
+    out.push({ id, plan: text(p.plan, 40), windows, status, updatedAt: time(p.updatedAt), stale: status === 'stale', ...(rows.length ? { breakdown: { asOf: time(p.breakdown.asOf), rows } } : {}) })
   }
   return out
 }

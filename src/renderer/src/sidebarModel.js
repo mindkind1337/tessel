@@ -534,6 +534,13 @@ export const DEFAULT_SIDEBAR_OPTIONS = Object.freeze({
   openWorktreeGroups: {} // project group key -> folders of its line shown in full (not kept)
 })
 
+// The sidebar's project filter (an empty one shows every project) with a
+// project that came by itself, or without one that went.
+export function filterWithProject(filter, id, shown) {
+  const rest = filter.filter((x) => x !== id)
+  return shown && filter.length ? [...rest, id] : rest
+}
+
 // Orca's visible-worktrees rules: sleeping ones hidden on request (the
 // project folder kept when asked), the project folder hidden on request;
 // the workspace you are in always stays.
