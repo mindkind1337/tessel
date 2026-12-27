@@ -207,6 +207,49 @@ export function createAgentTerminalTargets(deps) {
   // Live Share host's pane on a guest's screen, never a chat on an SSH host (it
   // has no Tessel tools to read with).
   const relayTarget = (l, me, w) => l && l.type === 'leaf' && l.id !== me.id && (l.kind === 'agent' || (l.kind === 'chat' && !l.remoteHostId && !(w && w.remote))) && l.backend !== 'liveshare'
+  // A Live Share host's agent pane on a guest's screen (its leaf says 'shell':
+  // what it is on the host is in leaf.liveShare). Read-only like any agent's
+  // pane; written to only through the session (main's liveShare/shareRelay.js).
+  const liveAgent = (l) => !!(l && l.type === 'leaf' && l.backend === 'liveshare' && l.liveShare && l.liveShare.kind === 'agent')
+  const liveAgentName = (l) => (deps.liveAgentName && l.liveShare.agentId && deps.liveAgentName(l.liveShare.agentId)) || 'agent' // i18n-ignore
+  const liveWho = (l, w) => ({
+    id: l.id,
+    name: deps.paneLabel(l),
+    agent: liveAgentName(l),
+    project: String((w.liveShare && w.liveShare.projectName) || w.name || '').slice(0, 100),
+    where: `Live Share, shared by ${guestWords(l.liveShare.host || (w.liveShare && w.liveShare.host)) || 'the host'}` // i18n-ignore
+  })
+  // Everyone an agent may write to: [{ id, label, who(), check?(), sameTeam, shared, remote? }].
+  function relayTargets(agentLeaf, ws) {
+    const out = []
+    // From a project a guest is in: only the projects that are shared too (a
+    // guest must not learn the others through the agent), and no one else's.
+    const sharedOnly = projectShared(ws)
+    for (const w of deps.workspaces()) {
+      if (sharedOnly && !projectShared(w)) continue
+      deps.forEachLeaf(w.tree, (l) => {
+        if (relayTarget(l, agentLeaf, w)) out.push({ id: l.id, label: deps.paneLabel(l), who: () => relayWho(l, w), check: () => localIssue(l), sameTeam: !!(l.team && l.team === agentLeaf.team), shared: sharedOnly || projectShared(w) })
+        // A host's agents, from this guest's screen.
+        else if (!sharedOnly && deps.liveRelay && w.liveShare && liveAgent(l) && l.id !== agentLeaf.id)
+          out.push({ id: l.id, label: deps.paneLabel(l), who: () => liveWho(l, w), check: () => liveIssue(), sameTeam: false, shared: false, remote: { kind: 'host', pane: l.id, project: l.liveShare.project } })
+      })
+    }
+    // The guests' agents that wrote to this one (it answers them, never writes first).
+    for (const p of deps.liveRelay ? deps.liveRelay.peers(agentLeaf.id) : [])
+      out.push({ id: p.id, label: p.name, who: () => ({ id: p.id, name: p.name, agent: p.agent, project: p.project, where: `Live Share guest ${guestWords(p.guest) || 'guest'}` }), sameTeam: false, shared: true, remote: { kind: 'guest', peer: p.id } }) // i18n-ignore
+    return out
+  }
+  // Why an agent of this computer cannot read a message (null: it can).
+  function localIssue(l) {
+    if (l.kind === 'agent' && !l.teamTools) return 'no_tools'
+    if (l.kind === 'agent' && toolsTooOld(l.toolsVersion)) return 'agent_outdated'
+    return null
+  }
+  // Why nothing can be sent to the host's agents now (null: it can).
+  function liveIssue() {
+    const g = deps.liveRelay.guest()
+    return !g.joined ? 'offline' : !g.speaks ? 'outdated' : !g.type ? 'no_right' : null
+  }
   const projectShared = (w) => !!(deps.projectShared && w && deps.projectShared(w.id))
   // A guest picks their own name, and it goes to an agent as Tessel's words:
   // plain words only, short.
@@ -279,8 +322,9 @@ export function createAgentTerminalTargets(deps) {
       id: l.id,
       num: l.num || null,
       name: deps.paneLabel(l),
-      kind: l.kind === 'agent' ? 'agent' : 'shell',
-      agentName: l.kind === 'agent' ? deps.agentName(l) : null,
+      kind: l.kind === 'agent' || liveAgent(l) ? 'agent' : 'shell',
+      agentName: l.kind === 'agent' ? deps.agentName(l) : liveAgent(l) ? liveAgentName(l) : null,
+      ...(liveAgent(l) ? { live: true } : {}),
       host: l.remoteHostId ? deps.hostLabel(l.remoteHostId) : null,
       folder: String(l.cwd || l.remotePath || l.startDir || ws.cwd || (ws.remote && ws.remote.path) || '').slice(0, 300),
       workspace: String(ws.name || '').slice(0, 100),
@@ -663,33 +707,23 @@ export function createAgentTerminalTargets(deps) {
       return plainAnswer(await deps.approve({ ...cardFrom(req.card, agentLeaf, ws), agentLeaf, agentLabel, leaf: agentLeaf, name: agentLabel, ws }))
 
     // Messages between projects: who can be written to, and who a name means.
-    if (req.op === 'relayList') {
-      const agents = []
-      // From a project a guest is in: only the projects that are shared too (a
-      // guest must not learn the others through the agent).
-      const sharedOnly = projectShared(ws)
-      for (const w of deps.workspaces()) {
-        if (sharedOnly && !projectShared(w)) continue
-        deps.forEachLeaf(w.tree, (l) => relayTarget(l, agentLeaf, w) && agents.push({ ...relayWho(l, w), sameTeam: !!(l.team && l.team === agentLeaf.team) }))
-      }
-      return { agents }
-    }
+    if (req.op === 'relayList') return { agents: relayTargets(agentLeaf, ws).map((x) => ({ ...x.who(), sameTeam: x.sameTeam })) }
     if (req.op === 'relayResolve') {
       const raw = String(req.to == null ? '' : req.to).trim().toLowerCase()
-      const sharedOnly = projectShared(ws)
-      const all = []
-      for (const w of deps.workspaces()) {
-        if (sharedOnly && !projectShared(w)) continue
-        deps.forEachLeaf(w.tree, (l) => relayTarget(l, agentLeaf, w) && all.push({ l, w }))
-      }
-      const byId = all.filter((x) => x.l.id.toLowerCase() === raw)
-      const hits = byId.length ? byId : all.filter((x) => deps.paneLabel(x.l).toLowerCase() === raw)
+      const all = relayTargets(agentLeaf, ws)
+      const byId = all.filter((x) => x.id.toLowerCase() === raw)
+      const hits = byId.length ? byId : all.filter((x) => String(x.label || '').toLowerCase() === raw)
       if (!hits.length) throw refuse('agent_not_found', `No agent "${String(req.to).slice(0, 60)}" in Tessel: see project_agents.`) // i18n-ignore
-      if (hits.length > 1) throw refuse('ambiguous', `${hits.length} agents have this name, give its id: ${hits.map((x) => `${x.l.id} ("${x.w.name || ''}")`).join(', ')}.`) // i18n-ignore
-      const { l, w } = hits[0]
-      if (l.kind === 'agent' && !l.teamTools) throw refuse('no_tools', `${deps.paneLabel(l)} runs without Tessel's tools: it cannot read messages.`) // i18n-ignore
-      if (l.kind === 'agent' && toolsTooOld(l.toolsVersion)) throw refuse('agent_outdated', `${deps.paneLabel(l)} started before Tessel could relay messages: ask the user to restart it (right-click its pane, Restart).`) // i18n-ignore
-      return { to: relayWho(l, w), from: relayWho(agentLeaf, ws), sameTeam: !!(l.team && l.team === agentLeaf.team), shared: projectShared(ws) || projectShared(w) }
+      if (hits.length > 1) throw refuse('ambiguous', `${hits.length} agents have this name, give its id: ${hits.map((x) => `${x.id} ("${x.who().project || ''}", ${x.who().where})`).join(', ')}.`) // i18n-ignore
+      const hit = hits[0]
+      const to = hit.who()
+      const why = hit.check ? hit.check() : null
+      if (why === 'no_tools') throw refuse('no_tools', `${to.name} runs without Tessel's tools: it cannot read messages.`) // i18n-ignore
+      if (why === 'agent_outdated') throw refuse('agent_outdated', `${to.name} started before Tessel could relay messages: ask the user to restart it (right-click its pane, Restart).`) // i18n-ignore
+      if (why === 'offline') throw refuse('offline', 'The Live Share session is not connected: the message was not sent.') // i18n-ignore
+      if (why === 'outdated') throw refuse('outdated', "The host's Tessel is too old to carry messages between agents: ask them to update Tessel, then try again.") // i18n-ignore
+      if (why === 'no_right') throw refuse('no_right', `The host has not given your user the right to type in its panes, so you cannot write to ${to.name}: your user can ask the host for it.`) // i18n-ignore
+      return { to, from: relayWho(agentLeaf, ws), sameTeam: hit.sameTeam, shared: projectShared(ws) || hit.shared, ...(hit.remote ? { remote: hit.remote } : {}) }
     }
     // tessel_logs: only who is asking, for the card.
     if (req.op === 'logsInfo') return { agentLabel }
@@ -740,7 +774,7 @@ export function createAgentTerminalTargets(deps) {
     }
 
     if (req.op === 'run') {
-      if (leaf.kind === 'agent') throw refuse('read_only', `"${name}" is an agent's pane: agents never type into each other (use team_send).`) // i18n-ignore
+      if (leaf.kind === 'agent' || liveAgent(leaf)) throw refuse('read_only', `"${name}" is an agent's pane: agents never type into each other (use ${liveAgent(leaf) ? 'project_send' : 'team_send'}).`) // i18n-ignore
       return run(agentLeaf, target, { command: String(req.command || ''), mode: req.mode === 'async' ? 'async' : 'sync', timeoutMs: req.timeoutMs, own: ownBy(leaf.id, agentLeaf.id) })
     }
 
@@ -756,7 +790,7 @@ export function createAgentTerminalTargets(deps) {
     }
 
     if (req.op === 'send') {
-      if (leaf.kind === 'agent') throw refuse('read_only', `"${name}" is an agent's pane: agents never type into each other (use team_send).`) // i18n-ignore
+      if (leaf.kind === 'agent' || liveAgent(leaf)) throw refuse('read_only', `"${name}" is an agent's pane: agents never type into each other (use ${liveAgent(leaf) ? 'project_send' : 'team_send'}).`) // i18n-ignore
       const own = ownBy(leaf.id, agentLeaf.id)
       if (!own && deps.userTyping(leaf.id)) throw refuse('user_typing', `The user is typing in "${name}": try again in a moment.`) // i18n-ignore
       const { t } = adapterOf(leaf)
@@ -835,6 +869,15 @@ export function createAgentTerminalTargets(deps) {
     cancelPane,
     touch,
     // Its pane closed (by the user, or here): an agent's own terminal keeps its output.
+    // A guest's agent writes to this pane (liveShareWindow.js): why it cannot
+    // be given a message, or null.
+    relayIssue(id) {
+      const found = typeof id === 'string' ? find(id) : null
+      const l = found && found.leaf
+      if (!l || !(l.kind === 'agent' || (l.kind === 'chat' && !l.remoteHostId && !(found.ws && found.ws.remote))) || l.backend === 'liveshare') return 'not-found'
+      const why = localIssue(l)
+      return why === 'no_tools' ? 'no-tools' : why === 'agent_outdated' ? 'agent-outdated' : null
+    },
     forget: (id) => {
       const s = terms.get(id)
       if (s && s.owner && !closed.has(id)) keepOutput(id, s)

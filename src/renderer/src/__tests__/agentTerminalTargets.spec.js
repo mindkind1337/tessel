@@ -542,6 +542,72 @@ describe('agent terminals: placed in the grid', () => {
     expect(resolved.to).toMatchObject({ id: 'pane-public-twin', project: 'PublicProj2' })
   })
 
+  describe('across a Live Share session', () => {
+    const mk = (id, paneName, extra = {}) => ({ type: 'leaf', id, kind: 'agent', paneName, agentId: 'claude', teamTools: true, toolsVersion: '1.11.12', ...extra })
+    // A host's pane as a guest's window keeps it: a 'shell' leaf, what it is in liveShare.
+    const hostPane = (id, title, kind = 'agent') => ({ type: 'leaf', id, kind: 'shell', agentId: null, backend: 'liveshare', shellId: 'liveshare', paneName: title, title, liveShare: { session: 1, project: 'ws-h', kind, agentId: kind === 'agent' ? 'codex' : null, host: 'cedri <b>' } })
+    function guestSide({ guest = { joined: true, speaks: true, type: true }, shared = false } = {}) {
+      const caller = mk('pane-ada', 'Ada')
+      const local = mk('pane-fibo', 'Fibonacci')
+      const mine = { id: 'w1', name: 'FiveMLab', cwd: 'C:\\f', tree: { type: 'split', children: [caller, local] } }
+      const theirs = { id: 'w-ls', name: 'MyGTA6Hub — cedri', liveShare: { session: 1, host: 'cedri', project: 'ws-h', projectName: 'MyGTA6Hub' }, tree: { type: 'split', children: [hostPane('pane-ls1-19', 'Fibonacci'), hostPane('pane-ls1-20', 'bash', 'shell'), hostPane('pane-ls1-21', 'Gauss')] } }
+      const { deps } = setup()
+      return createAgentTerminalTargets({ ...deps, workspaces: () => [mine, theirs], projectShared: () => shared, liveRelay: { guest: () => guest, peers: () => [] }, liveAgentName: (id) => (id === 'codex' ? 'Codex CLI' : id) })
+    }
+    it('lists the host\u2019s agents as shared by the host, never its shells; a name two agents have asks for the id', async () => {
+      const t = guestSide()
+      const { agents } = await t.handle({ agent: 'pane-ada', op: 'relayList' })
+      expect(agents).toEqual([
+        { id: 'pane-fibo', name: 'Fibonacci', agent: 'Claude Code', project: 'FiveMLab', where: 'this computer', sameTeam: false },
+        { id: 'pane-ls1-19', name: 'Fibonacci', agent: 'Codex CLI', project: 'MyGTA6Hub', where: 'Live Share, shared by cedri b', sameTeam: false },
+        { id: 'pane-ls1-21', name: 'Gauss', agent: 'Codex CLI', project: 'MyGTA6Hub', where: 'Live Share, shared by cedri b', sameTeam: false }
+      ])
+      await expect(t.handle({ agent: 'pane-ada', op: 'relayResolve', to: 'Fibonacci' })).rejects.toMatchObject({ code: 'ambiguous', message: expect.stringContaining('pane-ls1-19') })
+      const r = await t.handle({ agent: 'pane-ada', op: 'relayResolve', to: 'pane-ls1-19' })
+      expect(r).toMatchObject({ to: { id: 'pane-ls1-19', where: 'Live Share, shared by cedri b' }, from: { id: 'pane-ada' }, shared: false, remote: { kind: 'host', pane: 'pane-ls1-19', project: 'ws-h' } })
+      await expect(t.handle({ agent: 'pane-ada', op: 'relayResolve', to: 'bash' })).rejects.toMatchObject({ code: 'agent_not_found' })
+    })
+    it('says why nothing can be sent: no right to type, a host too old, a session not connected', async () => {
+      const go = (guest) => guestSide({ guest }).handle({ agent: 'pane-ada', op: 'relayResolve', to: 'Gauss' })
+      await expect(go({ joined: true, speaks: true, type: false })).rejects.toMatchObject({ code: 'no_right' })
+      await expect(go({ joined: true, speaks: false, type: true })).rejects.toMatchObject({ code: 'outdated' })
+      await expect(go({ joined: false, speaks: true, type: true })).rejects.toMatchObject({ code: 'offline' })
+    })
+    it('from a project you share yourself, your guests never reach someone else\u2019s agents through yours', async () => {
+      const { agents } = await guestSide({ shared: true }).handle({ agent: 'pane-ada', op: 'relayList' })
+      expect(agents.map((a) => a.id)).toEqual(['pane-fibo'])
+    })
+    it('shows a host\u2019s agent as an agent, read-only: nothing is typed or run in it', async () => {
+      const t = guestSide()
+      const all = await t.handle({ agent: 'pane-ada', op: 'list', all: true })
+      const row = (id) => all.terminals.find((x) => x.id === id)
+      expect(row('pane-ls1-19')).toMatchObject({ kind: 'agent', agentName: 'Codex CLI' })
+      expect(row('pane-ls1-20')).toMatchObject({ kind: 'shell' })
+      await expect(t.handle({ agent: 'pane-ada', op: 'run', terminal: 'pane-ls1-19', command: 'ls' })).rejects.toMatchObject({ code: 'read_only' })
+      await expect(t.handle({ agent: 'pane-ada', op: 'send', terminal: 'pane-ls1-19', data: 'hi' })).rejects.toMatchObject({ code: 'read_only' })
+    })
+    it('the host\u2019s agent answers the guests\u2019 agents that wrote to it, each message shown to its user; a pane a guest writes to must be able to read', async () => {
+      const ada = mk('pane-ada', 'Ada')
+      const old = mk('pane-old', 'Old', { toolsVersion: '1.4.3' })
+      const bare = mk('pane-bare', 'Bare', { teamTools: false })
+      const sh = { type: 'leaf', id: 'pane-sh', kind: 'shell', paneName: 'sh' }
+      const ws = { id: 'w1', name: 'MyGTA6Hub', cwd: 'C:\\h', tree: { type: 'split', children: [ada, old, bare, sh] } }
+      const { deps } = setup()
+      const peer = { id: 'lsg-0123456789abcdef0123', guestId: 'g1', hostPane: 'pane-ada', name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', guest: 'jean [x]' }
+      const t = createAgentTerminalTargets({ ...deps, workspaces: () => [ws], projectShared: () => true, liveRelay: { guest: () => ({}), peers: (id) => (id === 'pane-ada' ? [peer] : []) } })
+      const { agents } = await t.handle({ agent: 'pane-ada', op: 'relayList' })
+      expect(agents.find((a) => a.id === peer.id)).toEqual({ id: peer.id, name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', where: 'Live Share guest jean x', sameTeam: false })
+      expect(await t.handle({ agent: 'pane-ada', op: 'relayResolve', to: peer.id })).toMatchObject({ shared: true, remote: { kind: 'guest', peer: peer.id } })
+      // Another agent of the host's does not see that peer.
+      await expect(t.handle({ agent: 'pane-old', op: 'relayResolve', to: peer.id })).rejects.toMatchObject({ code: 'agent_not_found' })
+      expect(t.relayIssue('pane-ada')).toBe(null)
+      expect(t.relayIssue('pane-old')).toBe('agent-outdated')
+      expect(t.relayIssue('pane-bare')).toBe('no-tools')
+      expect(t.relayIssue('pane-sh')).toBe('not-found')
+      expect(t.relayIssue('pane-none')).toBe('not-found')
+    })
+  })
+
   it('which way: below when taller than wide or too narrow for two columns, beside otherwise', () => {
     expect(splitDirFor({ width: 770, height: 1290 })).toBe('col') // the tall pane of a 3-column screen
     expect(splitDirFor({ width: 900, height: 700 })).toBe('col') // two columns of 450

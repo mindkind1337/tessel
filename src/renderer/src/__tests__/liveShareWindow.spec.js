@@ -27,6 +27,7 @@ function setup() {
   const api = {
     state: vi.fn(async () => ({ host: { state: 'off', invite: null, guests: [], progress: null, error: null }, guest: { state: 'off', panes: [], projects: [] }, defaultName: 'cedri' })),
     setLayouts: vi.fn(),
+    relayDone: vi.fn(),
     share: vi.fn(async ({ id, shared }) => {
       const i = hostIds.indexOf(id)
       if (shared && i < 0) hostIds.push(id)
@@ -542,6 +543,72 @@ describe('Live Share in the window, as the host', () => {
     expect(t.toasts.at(-1)).toBe('Eve joined tessel and 1 more.')
     sharingNow(['ws-1', 'ws-2'], { guests: [{ id: 'g2', name: 'Eve', state: 'joined', projects: ['ws-1', 'ws-2'] }] })
     expect(t.toasts.at(-1)).toBe('Simpa left your Live Share.')
+  })
+
+  it('a guest\u2019s agent writes to an agent of yours: checked again here, you are asked, once for these two if you say so; your agent may then answer it', async () => {
+    twoProjects()
+    const alexIn = (rights = { type: true }, projects = ['ws-1']) => sharingNow(['ws-1', 'ws-2'], { guests: [{ id: 'g1', name: 'Alex', state: 'joined', rights, projects }] })
+    alexIn()
+    let issue = null
+    let answer = { allow: true, remember: 'once' }
+    t.deps.relayIssue = (id) => (id === 'pane-1' ? issue : 'not-found')
+    t.deps.askRelay = vi.fn(async () => answer)
+    let n = 0
+    const write = async (extra = {}) => {
+      const request = `r${++n}`
+      t.listeners.onHostRequest({ action: 'relay', request, peer: 'lsg-0123456789abcdef0123', owner: 'lsg-00000000000000000000', id: 'pane-1', project: 'ws-1', guest: { id: 'g1', name: 'Alex' }, from: { name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab' }, text: 'hello', ...extra })
+      await flush()
+      return t.api.relayDone.mock.calls.find(([r]) => r.request === request)[0]
+    }
+    expect(await write()).toMatchObject({ ok: true })
+    expect(t.deps.askRelay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guest: 'Alex', text: 'hello', from: expect.objectContaining({ name: 'Einstein' }), leaf: expect.objectContaining({ id: 'pane-1' }) }))
+    // Your agent may answer that one; no other pane of yours sees it.
+    expect(t.ls.relayPeers('pane-1')).toEqual([{ id: 'lsg-0123456789abcdef0123', hostPane: 'pane-1', name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', guest: 'Alex' }])
+    expect(t.ls.relayPeers('pane-2')).toEqual([])
+    // "This time" asks again; "these two" no longer does, and says each message.
+    answer = { allow: true, remember: 'pane' }
+    await write()
+    const before = t.toasts.length
+    expect(await write()).toMatchObject({ ok: true })
+    expect(t.deps.askRelay).toHaveBeenCalledTimes(2)
+    expect(t.toasts.slice(before).join(' ')).toContain('Einstein')
+    // Another agent of that guest's is asked about.
+    answer = { allow: false }
+    expect(await write({ peer: 'lsg-ffffffffffffffffffff' })).toMatchObject({ ok: false, code: 'denied' })
+    // After a no, not asked again for a while.
+    expect(await write({ peer: 'lsg-ffffffffffffffffffff' })).toMatchObject({ ok: false, code: 'denied' })
+    expect(t.deps.askRelay).toHaveBeenCalledTimes(3)
+    // No answer in time, or called off while its card waited: not a no.
+    answer = { allow: false, timedOut: true }
+    expect(await write({ id: 'pane-1', peer: 'lsg-eeeeeeeeeeeeeeeeeeee', owner: 'lsg-11111111111111111111' })).toMatchObject({ ok: false, code: 'unavailable' })
+    t.deps.askRelay.mockImplementationOnce(async ({ request }) => {
+      t.listeners.onHostRequest({ action: 'relayCancel', request })
+      return { allow: false }
+    })
+    expect(await write({ peer: 'lsg-eeeeeeeeeeeeeeeeeeee', owner: 'lsg-11111111111111111111' })).toMatchObject({ ok: false, code: 'revoked' })
+    answer = { allow: true, remember: 'once' }
+    expect(await write({ peer: 'lsg-eeeeeeeeeeeeeeeeeeee', owner: 'lsg-11111111111111111111' })).toMatchObject({ ok: true })
+    answer = { allow: false }
+    // A pane that cannot read, a project the guest does not see, a pane of another project, no right to type.
+    issue = 'no-tools'
+    expect(await write()).toMatchObject({ ok: false, code: 'no-tools' })
+    issue = null
+    expect(await write({ id: 'pane-2', project: 'ws-2' })).toMatchObject({ ok: false, code: 'revoked' })
+    expect(await write({ id: 'pane-2' })).toMatchObject({ ok: false, code: 'revoked' })
+    alexIn({ type: false })
+    expect(await write()).toMatchObject({ ok: false, code: 'revoked' })
+    // The share ends: no one to answer, and nothing allowed carries over.
+    expect(t.ls.relayPeers('pane-1')).toHaveLength(2)
+    t.listeners.onHost({ state: 'off', projectIds: [], guests: [] })
+    expect(t.ls.relayPeers('pane-1')).toEqual([])
+    alexIn()
+    answer = { allow: true, remember: 'once' }
+    const asks = t.deps.askRelay.mock.calls.length
+    expect(await write()).toMatchObject({ ok: true })
+    expect(t.deps.askRelay).toHaveBeenCalledTimes(asks + 1)
+    // Messages between agents off in Settings.
+    t.deps.relayOff = () => true
+    expect(await write()).toMatchObject({ ok: false, code: 'off' })
   })
 
   it('a guest without the right to open asks: you are asked, and it opens on your yes (checked again)', async () => {

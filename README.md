@@ -520,6 +520,12 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   agents asks you, a message gives the reader no permission, and there is an
   hourly limit per pair (Settings → Agents). In a project shared in Live Share,
   every message asks you. Agents get these tools after a restart.
+  **Across Live Share**: the agents of a project someone shares with you are listed
+  too ("Live Share, shared by …"), and your agents can write to them when the host
+  gave you the right to type. The host is asked on their screen (once for those two
+  agents if they say so), their agent answers the one that wrote to it and no one
+  else, and both of you need a Tessel that does this. On your screen the host's agent
+  panes show as agents, read-only for your agents' terminal tools.
 - **Sign-in from a terminal**: when an agent prints a sign-in page (Claude, Codex,
   Grok, Gemini, Antigravity…), a banner offers **Open in Tessel**, **Open in my
   browser** and **Copy the link**, with the whole address even if the program cut
@@ -583,7 +589,7 @@ like VS Code Live Share:
   That request lists the projects you share, the invitation's ticked;
   **Add a project** there shares one more of yours and ticks it for them.
   On their side, a project shared with them joins the sidebar's list, even when
-  they show only some projects.
+  they show only some projects, and stays in it after a restart.
   The Share window is one page, like a document's Share dialog: who asks to
   come in (always on top), the projects you share and only those (**Add a
   project** opens a search over all your projects, grouped by computer and SSH

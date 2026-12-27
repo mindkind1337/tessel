@@ -1559,7 +1559,7 @@ const TERMINAL_TOOLS = [
 TERMINAL_TOOLS.push(
   {
     name: 'project_agents',
-    description: 'List the agents of the other projects open in Tessel, on this computer or on SSH hosts: name, id, agent, project and where it runs. Write to one with project_send.',
+    description: 'List the agents of the other projects open in Tessel, on this computer or on SSH hosts, and the agents of a project someone shares with the user in Live Share (marked "Live Share, shared by ..."; they need the right to type there, and the host is asked on their screen): name, id, agent, project and where it runs. Write to one with project_send.',
     inputSchema: { type: 'object', properties: {} }
   },
   {

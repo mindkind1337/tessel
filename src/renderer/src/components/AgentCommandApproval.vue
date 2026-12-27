@@ -161,6 +161,10 @@ const paneText = computed(() =>
     ? t('app.agentTerminal.appsTextEach', 'It will read what this account holds, and what it reads goes to the AI provider behind this agent. You are asked every time.')
     : props.card.kind === 'apps'
     ? t('app.agentTerminal.appsText', 'It will read what this account holds, and what it reads goes to the AI provider behind this agent. Allowing it lets it use this service again until Tessel restarts.')
+    : props.card.kind === 'relay' && props.card.relay?.live === 'in'
+    ? t('app.agentTerminal.relayTextGuest', 'This message comes from an agent on the computer of {{guest}}, a Live Share guest who may type in this project. Your agent will read it as coming from another agent, with no permission from you, and may answer. Allowing these two lets that agent write to this one without asking until Tessel restarts or you stop sharing.', { guest: props.card.relay.guest })
+    : props.card.kind === 'relay' && props.card.relay?.live === 'host'
+    ? t('app.agentTerminal.relayTextHost', 'This message leaves your computer: Tessel sends it through Live Share to an agent on the host’s computer, and the host is asked there too. Allowing these two lets your agent write to that one without asking you until Tessel restarts.')
     : props.card.kind === 'relay' && props.card.relay?.shared
     ? t('app.agentTerminal.relayTextShared', 'One of these projects is shared in Live Share: a guest may be behind this message, or read what arrives. You are asked for every message while it is shared.')
     : props.card.kind === 'relay'

@@ -42,7 +42,7 @@ import crypto from 'crypto'
 import { CliError } from './cliServer'
 import { analyzeCommandLine, buildRules, rewritePwshChain, rulesOfAction, cleanRules } from '../shared/terminalRules'
 import { readLogs } from './agentLogs'
-import { MAX_RELAY_TEXT, PAIR_MAX, cleanText, oneLine, pairKey, relayInboxText } from './agentRelay'
+import { MAX_RELAY_TEXT, PAIR_MAX, cleanText, oneLine, pairKey, relayInboxText, isRelayId, newRelayId } from './agentRelay'
 import { MAX_OUTPUT_LENGTH, MAX_POLL_OUTPUT, truncateLargeOutput, truncateOutputKeepingTail, detectsSensitiveInputPrompt } from '../shared/terminalOutput'
 
 export const TERMINAL_OPS = ['list', 'run', 'output', 'send', 'kill', 'lastCommand', 'selection', 'open', 'logs', 'relayList', 'relaySend', 'relayInbox', 'apps', 'appsListed']
@@ -178,6 +178,39 @@ export function keysData(keys, opts = {}) {
   return { data, shown: list.map((k) => String(k).trim()).join(' ') }
 }
 
+// Why a message did not cross a Live Share session -> [code, what the agent reads].
+function relayRemoteError(code, name, kind) {
+  const other = kind === 'host' ? 'the host' : 'the guest'
+  switch (code) {
+    case 'bad-op':
+    case 'old':
+      return ['outdated', `${other === 'the host' ? "The host's" : "The guest's"} Tessel is too old to carry messages between agents: ask them to update Tessel, then try again.`]
+    case 'forbidden':
+      return ['no_right', kind === 'host' ? `The host has not given your user the right to type in its panes (or not for ${name}'s agent): your user can ask the host for it.` : `That guest may no longer type in this project: the message was not sent.`]
+    case 'denied':
+      return ['denied', `The host declined this message on their screen. Do not send it again unless your user asks.`]
+    case 'no-tools':
+      return ['no_tools', `${name} runs without Tessel's tools on the host's computer: it cannot read messages.`]
+    case 'agent-outdated':
+      return ['agent_outdated', `${name} started before its Tessel could relay messages: the host has to restart that agent.`]
+    case 'off':
+      return ['relay_off', `The host turned off messages between agents.`]
+    case 'not-found':
+    case 'no-project':
+    case 'gone':
+      return ['agent_not_found', `${name} is no longer there (its pane closed, the project is no longer shared, or that person left).`]
+    case 'unavailable':
+      return ['no_answer', `The host did not answer the request on their screen in time. Try again later.`]
+    case 'busy':
+      return ['rate_limited', `Too many messages for ${name} lately. Wait, then try again.`]
+    case 'offline':
+    case 'revoked':
+      return ['offline', `The Live Share session is not connected, or access changed while sending: the message was not sent.`]
+    default:
+      return ['failed', `The message could not be sent through Live Share.`]
+  }
+}
+
 function terminalLine(t) {
   const kind = t.kind === 'agent' ? `agent${t.agentName ? ` ${t.agentName}` : ''}, read-only` : t.own ? `your terminal${t.host ? ` on SSH ${t.host}` : ''}` : t.host ? `SSH ${t.host}` : 'shell'
   const state = [t.busy === true ? 'busy' : t.busy === false ? 'idle' : null, t.notConnected ? 'not connected' : null, t.exited ? 'exited' : null, !t.own && t.approved ? 'you may write' : null, t.stopped ? 'stopped by the user' : null]
@@ -207,7 +240,7 @@ function steering(id, hung) {
 //   logFile                    the commands log (JSON lines), or null
 //   outputDir                  where outputs over 20 KB are written, or null
 //   log, now
-export function createAgentTerminal({ apps = null, verify, settings = () => ({ enabled: true }), ask, busyOf = async () => ({}), send = () => {}, logFile = null, outputDir = null, logDir = null, relay = null, log = null, now = () => Date.now(), fsImpl = fs }) {
+export function createAgentTerminal({ apps = null, verify, settings = () => ({ enabled: true }), ask, busyOf = async () => ({}), send = () => {}, logFile = null, outputDir = null, logDir = null, relay = null, relayOut = null, log = null, now = () => Date.now(), fsImpl = fs }) {
   const approvedPanes = new Set() // "agent|pane": the user allowed this agent in this user terminal
   const readPanes = new Set() // "agent|pane": the user allowed this agent to read this terminal
   const hostPanes = new Set() // "agent|host:<id>": the user allowed this agent on this SSH host
@@ -387,6 +420,7 @@ export function createAgentTerminal({ apps = null, verify, settings = () => ({ e
   }
 
   function writable(t) {
+    if (t.kind === 'agent' && t.live) throw fail('read_only', `"${t.name}" is an agent's pane on a Live Share host's computer (${t.agentName || 'agent'}): write to it with project_send. Agents never type into each other.`)
     if (t.kind === 'agent') throw fail('read_only', `"${t.name}" is an agent's pane (${t.agentName || 'agent'}): read it with get_terminal_output, talk to it with team_send. Agents never type into each other.`)
     if (t.notConnected) throw fail('not_connected', `"${t.name}" is not connected: ask the user to connect it.`)
     if (t.exited) throw fail('exited', `The shell in "${t.name}" has exited.`)
@@ -791,12 +825,14 @@ export function createAgentTerminal({ apps = null, verify, settings = () => ({ e
     const pair = pairKey(agentPane, r.to.id)
     // A project shared in Live Share: a guest may be behind this agent's words,
     // or read what arrives. The user sees every message, whatever the settings.
-    if (r.shared || (conf().relayAsk !== false && !relayPairs.has(pair))) {
+    // Across a Live Share session it leaves this computer: asked whatever the
+    // setting says, until the user allows these two.
+    if (r.shared || ((conf().relayAsk !== false || r.remote) && !relayPairs.has(pair))) {
       const declined = relayDeclined.get(pair)
       if (declined && now() - declined < RELAY_DECLINED_MS) throw fail('denied', 'The user declined messages between you two a moment ago. Do not send it again unless they ask.')
       let answer
       try {
-        answer = await card(agentPane, { id: `relay:${pair}`, name: r.to.name, own: false }, { kind: 'relay', command: text, own: false, relay: { from: r.from, to: r.to, shared: !!r.shared }, explanation: '', goal: '', info: null, disclaimers: [], actions: [] })
+        answer = await card(agentPane, { id: `relay:${pair}`, name: r.to.name, own: false }, { kind: 'relay', command: text, own: false, relay: { from: r.from, to: r.to, shared: !!r.shared, ...(r.remote ? { live: r.remote.kind } : {}) }, explanation: '', goal: '', info: null, disclaimers: [], actions: [] })
       } catch (err) {
         if (err && err.code === 'denied') relayDeclined.set(pair, now())
         throw err
@@ -805,6 +841,16 @@ export function createAgentTerminal({ apps = null, verify, settings = () => ({ e
       if (answer.remember === 'pane' && !r.shared) relayPairs.add(pair)
     }
     if (!relay.allowPair(agentPane, r.to.id, Number(conf().relayMax) > 0 ? Number(conf().relayMax) : PAIR_MAX)) throw fail('rate_limited', `Too many messages between you and ${r.to.name} in the last hour (the user's limit, Tessel Settings > Agents). Stop, and tell the user.`)
+    // An agent of the other side of a Live Share session (liveShare/shareRelay.js):
+    // the message crosses the session; nothing waits here.
+    if (r.remote) {
+      if (typeof relayOut !== 'function') throw fail('no_relay', 'Tessel cannot reach agents of a Live Share session here.')
+      const id = newRelayId()
+      const out = await relayOut({ remote: r.remote, from: r.from, id, text, replyTo: isRelayId(args.reply_to) ? args.reply_to : null })
+      if (!out || out.ok !== true) throw fail(...relayRemoteError(out && out.code, r.to.name, r.remote.kind))
+      writeLog({ at: now(), paneId: r.to.id, paneName: r.to.name, agent: r.from.name, agentPane, kind: 'relay', text: text.slice(0, 200) }, false)
+      return { text: `Sent to ${r.to.name} (project "${r.to.project}", ${r.to.where}), message ${id}. Its Tessel tells it when it is free. It answers with project_send, and you read answers with project_inbox.` }
+    }
     const m = relay.add(r.to.id, { from: r.from.id, fromName: r.from.name, fromAgent: r.from.agent, fromProject: r.from.project, fromWhere: r.from.where, text, replyTo: args.reply_to })
     send('terminal:relayUnread', { paneId: r.to.id, ...relay.unread(r.to.id), message: { fromId: r.from.id, fromName: r.from.name, text } })
     writeLog({ at: now(), paneId: r.to.id, paneName: r.to.name, agent: r.from.name, agentPane, kind: 'relay', text: text.slice(0, 200) }, false)

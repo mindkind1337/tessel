@@ -283,6 +283,10 @@ export function createShareGuest({ url, secret, name, signingKey, identityKey = 
       case 'commandAsk':
         if (hostSpeaks.has('commands')) callbacks.onCommandAsk?.(msg)
         return
+      // Its agent answers one of this computer's agents that wrote to it (shareRelay.js).
+      case 'relay':
+        if (hostSpeaks.has('relay')) callbacks.onRelay?.(msg)
+        return
       case 'res':
         onAnswer(msg)
         return

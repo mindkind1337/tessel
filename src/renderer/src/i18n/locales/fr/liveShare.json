@@ -183,6 +183,7 @@
       "lastProject": "C'est le seul projet que vous partagez. Pour arrêter de le partager, utilisez Arrêter le partage dans Live Share.",
       "tooManyProjects": "Vous pouvez partager jusqu'à {{count}} projets à la fois.",
       "hostAddedProject": "{{host}} partage maintenant {{project}} avec vous.",
+      "relayIn": "L'agent {{from}} de {{guest}} a écrit à {{to}}.",
       "hostRemovedProject": "{{host}} ne partage plus {{project}} avec vous.",
       "reconnecting": "Connexion à {{host}} perdue : reconnexion…",
       "reconnected": "De retour dans le Live Share de {{host}}.",

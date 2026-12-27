@@ -71,7 +71,7 @@ function fakeWindow({ target = OWN, approve = { allow: true }, run = { state: 'c
       case 'relayList':
         return { agents: [{ id: 'pane-far', name: 'Hardy', agent: 'Claude Code', project: 'ubuntu', where: 'SSH Ubuntu LIVE' }] }
       case 'relayResolve':
-        return { to: { id: 'pane-far', name: 'Hardy', agent: 'Claude Code', project: 'ubuntu', where: 'SSH Ubuntu LIVE' }, from: { id: AGENT, name: 'Ada', agent: 'Claude Code', project: 'Tessel', where: 'this computer' }, sameTeam: params.to === 'mate', shared: params.to === 'guest-seen' }
+        return { to: { id: 'pane-far', name: 'Hardy', agent: 'Claude Code', project: 'ubuntu', where: 'SSH Ubuntu LIVE' }, from: { id: AGENT, name: 'Ada', agent: 'Claude Code', project: 'Tessel', where: 'this computer' }, ...(params.to === 'live' ? { remote: { kind: 'host', pane: 'pane-ls1-9', project: 'ws-9' } } : {}), sameTeam: params.to === 'mate', shared: params.to === 'guest-seen' }
       case 'logsInfo':
         return { agentLabel: 'Ada' }
       case 'active':
@@ -110,6 +110,7 @@ function make(win, extra = {}) {
     logFile: extra.logFile || null,
     logDir: extra.logDir || null,
     relay: extra.relay || null,
+    relayOut: extra.relayOut || null,
     apps: extra.apps || null
   })
   return { at, sent, settings: s }
@@ -1259,6 +1260,33 @@ describe('messages between projects: Tessel relays', () => {
     return { win, relay, at, sent }
   }
   const sendTo = (at, args = {}) => at.handle(signed('relaySend', { to: 'Hardy', text: 'hello', ...args }))
+
+  it('an agent of the other side of a Live Share session: the message crosses the session, nothing waits here; why it did not is said', async () => {
+    const win = fakeWindow({ approve: { allow: true, remember: 'pane' } })
+    const relay = createAgentRelay()
+    const out = vi.fn(async () => ({ ok: true }))
+    const { at, sent } = make(win, { relay, relayOut: out, settings: { relay: true } })
+    const r = await at.handle(signed('relaySend', { to: 'live', text: 'hello host', reply_to: 'rl-0123456789ab' }))
+    expect(r.text).toMatch(/^Sent to Hardy .*message rl-[0-9a-f]{12}\./)
+    expect(out).toHaveBeenCalledExactlyOnceWith({ remote: { kind: 'host', pane: 'pane-ls1-9', project: 'ws-9' }, from: expect.objectContaining({ id: AGENT, name: 'Ada' }), id: expect.stringMatching(/^rl-[0-9a-f]{12}$/), text: 'hello host', replyTo: 'rl-0123456789ab' })
+    // Its user saw the card, told it goes through Live Share; nothing is kept on this computer.
+    const cards = win.calls.filter((c) => c.op === 'approve')
+    expect(cards.at(-1).card.relay).toMatchObject({ live: 'host' })
+    expect(relay.unread('pane-far').count).toBe(0)
+    expect(sent.filter(([ch]) => ch === 'terminal:relayUnread')).toEqual([])
+    for (const [code, said] of [['bad-op', 'outdated'], ['forbidden', 'no_right'], ['denied', 'denied'], ['no-tools', 'no_tools'], ['agent-outdated', 'agent_outdated'], ['not-found', 'agent_not_found'], ['unavailable', 'no_answer'], ['offline', 'offline'], ['whatever', 'failed']]) {
+      out.mockResolvedValueOnce({ ok: false, code })
+      await expect(at.handle(signed('relaySend', { to: 'live', text: 'again' }))).rejects.toMatchObject({ code: said })
+    }
+    // "Don't ask" in Settings does not cover what leaves this computer.
+    const quiet = fakeWindow({ approve: { allow: true } })
+    const q = make(quiet, { relay: createAgentRelay(), relayOut: out, settings: { relay: true, relayAsk: false } })
+    await q.at.handle(signed('relaySend', { to: 'live', text: 'x' }))
+    expect(quiet.calls.filter((c) => c.op === 'approve')).toHaveLength(1)
+    // Without the session's sender (an older main): refused, not kept as a local message.
+    const none = make(fakeWindow({ approve: { allow: true } }), { relay: createAgentRelay(), settings: { relay: true } })
+    await expect(none.at.handle(signed('relaySend', { to: 'live', text: 'x' }))).rejects.toMatchObject({ code: 'no_relay' })
+  })
 
   it('the first message asks, once for the pair; it waits for the other agent, which reads it once, marked as coming from an agent', async () => {
     const { win, relay, at, sent } = setup({ allow: true, remember: 'pane' })

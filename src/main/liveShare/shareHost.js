@@ -460,7 +460,7 @@ export function createShareHost({ secret = null, hostName, callbacks, log = () =
   // go through the same feature, as do the editor tabs ('tabs') and the pages
   // as links ('links').
   const offered = (f) => (serves && typeof callbacks.offers === 'function' && callbacks.offers(f) === true ? serves : null)
-  const FEATURE_NEEDS = { commands: callbacks.commands, chat: callbacks.chatWatch, agents: callbacks.agents, presence: callbacks.onPresence, files: serves, scm: serves, tasks: serves, panes2: offered('panes2'), usage: offered('usage'), history: offered('history'), tabs: offered('tabs'), links: offered('links'), paste: offered('paste') }
+  const FEATURE_NEEDS = { commands: callbacks.commands, chat: callbacks.chatWatch, agents: callbacks.agents, presence: callbacks.onPresence, files: serves, scm: serves, tasks: serves, panes2: offered('panes2'), usage: offered('usage'), relay: offered('relay'), history: offered('history'), tabs: offered('tabs'), links: offered('links'), paste: offered('paste') }
   const hostFeatures = SHARE_FEATURES.filter((f) => typeof FEATURE_NEEDS[f] === 'function')
   // Who sent a pane a line and has left since (pane id -> { id, name, at }): an agent working on
   // their words must not take the host for the one asking.
@@ -2133,6 +2133,17 @@ export function createShareHost({ secret = null, hostName, callbacks, log = () =
         commandAsks.set(id, { g, resolve, timer })
         send(g, { t: 'commandAsk', id, agent: ask.agent, project: ask.project, command: ask.command, why: ask.why, goal: ask.goal, timeoutMs: ask.timeoutMs })
       })
+    },
+    // An agent's answer to a guest's agent that wrote to it (shareRelay.js):
+    // only while that guest is in, may type and still sees the project.
+    // person: as a request's ctx.person names it (the same across reconnections).
+    relayTo(person, project, message) {
+      const g = [...guests.values()].find((x) => x.state === 'joined' && (trustedOf(x) ? `t:${trustedOf(x).fp}` : x.person ? `p:${x.person.hash}` : x.id) === person) || null
+      if (!g || g.state !== 'joined') return { ok: false, code: 'gone' }
+      if (!g.features.has('relay')) return { ok: false, code: 'old' }
+      if (!g.rights.type || !g.projects.has(project) || !sharedIds().has(project)) return { ok: false, code: 'forbidden' }
+      send(g, { t: 'relay', ...message })
+      return { ok: true }
     },
     // News of a topic (shareChannel.js TOPICS), to every guest subscribed to
     // it that may still see it; a topic that keeps it gives it to the next

@@ -37,7 +37,7 @@ import { cleanRel } from '../../shared/liveSharePath'
 // changes); phase 2c's sessions.* (history: a project's past agent
 // conversations and its terminal agents', shareHistory.js); paste.* (paste:
 // an image pasted into a pane, sharePaste.js).
-export const OP_AREAS = Object.freeze({ fs: 'files', notes: 'files', scm: 'scm', tasks: 'tasks', agents: 'panes2', history: 'history', review: 'history', sessions: 'history', paste: 'paste' })
+export const OP_AREAS = Object.freeze({ fs: 'files', notes: 'files', scm: 'scm', tasks: 'tasks', agents: 'panes2', history: 'history', review: 'history', sessions: 'history', paste: 'paste', relay: 'relay' })
 
 // Topics a guest subscribes to:
 // - feature: what both sides must speak;

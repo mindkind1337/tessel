@@ -4358,6 +4358,8 @@ const agentTerminal = createAgentTerminal({
   // tessel_logs: the agents read these files (agentLogs.js), nothing else.
   logDir: log.dir,
   relay: agentRelay,
+  // Across a Live Share session (liveShare/shareRelay.js).
+  relayOut: (message) => (liveShare ? liveShare.relayOut(message) : { ok: false, code: 'offline' }),
   log
 })
 // Settings > Agents > Terminals (the window says it at start and on each change).
@@ -4988,6 +4990,17 @@ liveShare = registerLiveShare({
   // Phase 2b: the host's usage (with the right), a pane's sub-agents, a
   // finished task's figures, the editor's Local History, for guests.
   usage: shareUsage,
+  // A message from the other side of a session, for an agent of this computer:
+  // kept like one from another project, and its agent told. The hourly limit
+  // between two agents holds here too.
+  relayIn: (to, message) => {
+    if (agentTerminalSettings.relay === false) return false
+    const max = Number(agentTerminalSettings.relayMax)
+    if (!agentRelay.allowPair(message.from, to, max > 0 ? max : undefined)) return false
+    agentRelay.add(to, message)
+    send('terminal:relayUnread', { paneId: to, ...agentRelay.unread(to), message: { fromId: message.from, fromName: message.fromName, text: message.text } })
+    return true
+  },
   agentChildren: (q) => agentChildrenOf(q, { guest: true }),
   cardCosts: (ids) => jobCost.forCards(ids),
   localHistory,

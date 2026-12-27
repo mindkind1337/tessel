@@ -3081,6 +3081,36 @@ const liveShare = createLiveShareWindow({
   makeWorkspace,
   selectWorkspace,
   removeWorkspace,
+  // A guest's agent writes to an agent of yours: can that pane read it
+  // (agentTerminalTargets.js), are messages between agents on, and your
+  // answer on the approval card.
+  relayIssue: (id) => agentTerminalTargets.relayIssue(id),
+  relayOff: () => settings.agentTerminal === false || settings.agentRelay === false,
+  askRelay: ({ request, guest, from, leaf, text }) => {
+    const ws = workspaces.value.find((w) => findLeafIn(w.tree, leaf.id))
+    const where = t('app.agentTerminal.local', 'this computer')
+    return askAgentApproval({
+      kind: 'relay',
+      command: text,
+      explanation: '',
+      goal: '',
+      info: null,
+      disclaimers: [],
+      actions: [],
+      own: false,
+      send: false,
+      relay: { from: { name: from.name, project: from.project, where: t('app.agentTerminal.liveGuestWhere', 'Live Share guest {{guest}}', { guest }) }, to: { name: paneLabel(leaf), project: ws ? ws.name : '', where }, shared: false, live: 'in', guest },
+      agentLabel: from.name,
+      name: paneLabel(leaf),
+      where,
+      folder: '',
+      project: ws ? ws.name : '',
+      guests: [],
+      fromGuest: null,
+      cardId: `lsrelay:${request}` // i18n-ignore
+    })
+  },
+  expireRelay: (request) => expireAgentApprovalById(`lsrelay:${request}`), // i18n-ignore
   listProject: (id, shown) => (settings.sidebarFilterRepoIds = filterWithProject(settings.sidebarFilterRepoIds, id, shown)),
   findLeaf,
   closeLeaf,
@@ -12910,6 +12940,9 @@ const agentTerminalTargets = createAgentTerminalTargets({
   hostLabel: (id) => remoteHostLabel(id),
   agentName: (leaf) => programLabel(leaf),
   projectShared: (id) => !!(liveHostOn.value && liveShare.isShared(id)),
+  // Across a Live Share session: the host's agents on a guest's screen, and the guests' agents that wrote to one of yours.
+  liveRelay: { guest: () => liveShare.relayGuest(), peers: (paneId) => liveShare.relayPeers(paneId) },
+  liveAgentName: (id) => (agentById(id) || {}).name || id,
   // Who is in a shared project now, and whether one of them wrote to this agent last.
   projectGuests: (id) => (liveHostOn.value && liveShare.isShared(id) ? typingGuestsIn(liveShare.state.host, id).map((g) => ({ id: g.id, name: personName(g) })) : []),
   askGuestCommand: (guestId, ask, waitMs) => window.shellApi.liveShare.askGuestCommand({ guestId, ask, waitMs }),
@@ -14920,6 +14953,10 @@ async function restoreOrSeedLayout() {
     loadSettings(
       saved.settings || (Number.isFinite(saved.fontSize) ? { fontSize: saved.fontSize } : null)
     )
+    // A Live Share session taken back before the settings came (a restart, a
+    // reload): its projects are new ones here, and the saved project filter
+    // just replaced the one they had joined.
+    for (const w of workspaces.value) if (w.liveShare) settings.sidebarFilterRepoIds = filterWithProject(settings.sidebarFilterRepoIds, w.id, true)
     // (A saved "new workspace" from before is now Right: it has its own button.)
     if (['left', 'right', 'down'].includes(saved.placement)) placement.value = saved.placement
     if (Array.isArray(saved.teams)) teams.value = dedupeTeamNumbers(saved.teams.filter(isTeam))

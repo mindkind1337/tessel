@@ -410,6 +410,7 @@ export function createLiveShareWindow(deps) {
     const lastShared = sharedIds()
     if (s.state === 'sharing' && state.host.state !== 'sharing') generation++
     Object.assign(state.host, OFF_HOST(), s)
+    if (s.state !== 'sharing') endRelay()
     feeds.onHost(state.host)
     noteTyping(state.host.presence)
     // Sharing ended: the projects it shared are the ones picked next time.
@@ -657,6 +658,69 @@ export function createLiveShareWindow(deps) {
   }
   const agentLabel = (id) => (deps.agentName && deps.agentName(id)) || id
 
+  // --- A guest's agent writes to an agent of yours (main's shareRelay.js) --------
+  // Checked here again (the guest may still type and sees that project, the
+  // pane is an agent that can read messages), then you are asked: once for
+  // these two if you say so, until Tessel restarts or the share stops.
+  const relayAllowed = new Set() // "<its agent>|<your pane>"
+  const relayDeclined = new Map() // "<the person>|<your pane>" -> when
+  const relayCalledOff = new Set() // requests main called off while their card waited
+  // The share ended: nothing allowed in it carries over to the next one.
+  function endRelay() {
+    relayAllowed.clear()
+    relayDeclined.clear()
+    relayPeerList.clear()
+    relayCalledOff.clear()
+  }
+  const RELAY_DECLINED_MS = 10 * 60 * 1000
+  // The guests' agents yours may answer: peer id -> { id, guestId, hostPane, name, agent, project, guest }.
+  const relayPeerList = new Map()
+  async function applyRelay(req) {
+    const request = typeof req.request === 'string' ? req.request : ''
+    const done = (ok, code) => api()?.relayDone?.({ request, ok, code })
+    const guestId = (req.guest && req.guest.id) || null
+    const stands = () => hostSharing() && guestMay(guestId, 'type') && guestSees(guestId, req.project) && projectOfPane(req.id) === req.project
+    if (!stands() || typeof req.peer !== 'string' || typeof req.owner !== 'string') return done(false, 'revoked')
+    if (deps.relayOff?.()) return done(false, 'off')
+    const why = deps.relayIssue ? deps.relayIssue(req.id) : 'not-found'
+    if (why) return done(false, why)
+    const leaf = deps.findLeaf(req.id)
+    const guest = (req.guest && req.guest.name) || t('liveShare.guest', 'A guest')
+    const from = req.from || {}
+    const key = `${req.peer}|${req.id}`
+    const noKey = `${req.owner}|${req.id}`
+    if (!relayAllowed.has(key)) {
+      if (Date.now() - (relayDeclined.get(noKey) || 0) < RELAY_DECLINED_MS || typeof deps.askRelay !== 'function') return done(false, 'denied')
+      let answer
+      try {
+        answer = await deps.askRelay({ request, guest, from, leaf, text: String(req.text || '') })
+      } catch {
+        answer = null
+      }
+      if (!answer || !answer.allow) {
+        // Called off, or no answer in time: not a no, the next one asks again.
+        if (relayCalledOff.delete(request)) return done(false, 'revoked')
+        if (!answer || answer.timedOut) return done(false, 'unavailable')
+        relayDeclined.set(noKey, Date.now())
+        return done(false, 'denied')
+      }
+      relayDeclined.delete(noKey)
+      if (answer.remember === 'pane') relayAllowed.add(key)
+      if (!stands() || (deps.relayIssue && deps.relayIssue(req.id))) return done(false, 'revoked')
+    } else deps.showToast(t('liveShare.toast.relayIn', '{{guest}}’s agent {{from}} wrote to {{to}}.', { guest, from: from.name || '?', to: leaf.paneName || leaf.title || '?' }), { timeout: 6000 })
+    relayPeerList.delete(req.peer)
+    relayPeerList.set(req.peer, { id: req.peer, hostPane: req.id, name: String(from.name || 'agent'), agent: String(from.agent || 'agent'), project: String(from.project || ''), guest }) // i18n-ignore
+    while (relayPeerList.size > 200) relayPeerList.delete(relayPeerList.keys().next().value)
+    done(true)
+  }
+  // For the agents' tools (agentTerminalTargets.js liveRelay).
+  // (Whether that person is still in and may type is main's to say, when it answers.)
+  const relayPeers = (hostPane) => (hostSharing() ? [...relayPeerList.values()].filter((p) => p.hostPane === hostPane) : [])
+  const relayGuest = () => {
+    const g = state.guest
+    return { joined: g.state === 'joined', speaks: Array.isArray(g.features) && g.features.includes('relay'), type: !!(g.rights && g.rights.type === true) }
+  }
+
   let openSeq = 0
   function onHostRequest(req) {
     if (!req) return
@@ -669,6 +733,12 @@ export function createLiveShareWindow(deps) {
     }
     const request = typeof req.request === 'string' ? req.request : null
     if (req.action === 'task') return applyTask(req)
+    if (req.action === 'relay') return applyRelay(req)
+    if (req.action === 'relayCancel') {
+      relayCalledOff.add(request || '')
+      while (relayCalledOff.size > 50) relayCalledOff.delete(relayCalledOff.values().next().value)
+      return deps.expireRelay?.(request || '')
+    }
     // A pane a guest typed in switched to an agent or a model that guest may
     // not use (main pressed Esc in it): said, so you can look.
     if (req.action === 'ruleBreach') {
@@ -2025,6 +2095,8 @@ export function createLiveShareWindow(deps) {
     paneAgent,
     childrenSource,
     hostUsage,
+    relayPeers,
+    relayGuest,
     historySource,
     reviewSource,
     closeReview,

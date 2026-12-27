@@ -38,6 +38,8 @@ export const cleanText = (v) =>
     .replace(/\n(?:[ \t]*\n){2,}/g, '\n\n')
     .trim()
 const REPLY_ID = /^rl-[0-9a-f]{12}$/
+export const isRelayId = (v) => typeof v === 'string' && REPLY_ID.test(v)
+export const newRelayId = () => `rl-${crypto.randomBytes(6).toString('hex')}`
 
 export const pairKey = (a, b) => [String(a), String(b)].sort().join('|')
 
@@ -108,9 +110,11 @@ export function createAgentRelay({ file = null, now = () => Date.now(), fsImpl =
   }
 
   // -> the message kept (a recipient with too many waiting loses its oldest).
-  function add(to, { from, fromName, fromAgent, fromProject, fromWhere, text, replyTo = null }) {
-    const m = { id: `rl-${crypto.randomBytes(6).toString('hex')}`, at: now(), from: oneLine(from, 128), fromName: oneLine(fromName), fromAgent: oneLine(fromAgent), fromProject: oneLine(fromProject), fromWhere: oneLine(fromWhere), text: cleanText(text).slice(0, MAX_RELAY_TEXT), ...(typeof replyTo === 'string' && REPLY_ID.test(replyTo) ? { replyTo } : {}) }
+  // id: a message from another Tessel (Live Share) keeps the id its sender knows it by.
+  function add(to, { from, fromName, fromAgent, fromProject, fromWhere, text, replyTo = null, id = null }) {
     const list = waiting[to] || []
+    // (Never an id that already waits there: its sender chose it.)
+    const m = { id: isRelayId(id) && !list.some((x) => x.id === id) ? id : newRelayId(), at: now(), from: oneLine(from, 128), fromName: oneLine(fromName), fromAgent: oneLine(fromAgent), fromProject: oneLine(fromProject), fromWhere: oneLine(fromWhere), text: cleanText(text).slice(0, MAX_RELAY_TEXT), ...(typeof replyTo === 'string' && REPLY_ID.test(replyTo) ? { replyTo } : {}) }
     list.push(m)
     waiting[to] = list.slice(-MAX_WAITING)
     save()

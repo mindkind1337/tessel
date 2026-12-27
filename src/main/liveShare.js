@@ -149,6 +149,7 @@ import { createLinkFeed, checkLinks } from './liveShare/shareLinks.js'
 import { cleanHostTabs, tabRels, guestTabs, checkTabs } from './liveShare/shareTabs.js'
 import { maskSecrets } from './liveShare/shareChat.js'
 import { hideHiddenNames } from './liveShare/shareHiddenText.js'
+import { RELAY_OPS, RELAY_WAIT_MS, RELAY_HOURLY, MAX_PEERS, cleanRelaySend, cleanRelayMessage, relayPeerId, isRelayPeer, isRelayPane, relayWords } from './liveShare/shareRelay.js'
 import { PASTE_OPS, createPasteUploads, isPaneId, isImageFile, newUploadId, splitParts } from './liveShare/sharePaste.js'
 import { runAsGuest } from './gitSafety'
 import { watchProject as watchProjectFolder } from './explorer'
@@ -501,6 +502,10 @@ export function registerLiveShare({
   relayUrlOk = isTunnelUrl,
   protect = null,
   images = null,
+  // relayIn(to, message) -> boolean: a message for a pane of this computer
+  // goes to agentRelay.js's store, and its agent is told (index.js); without
+  // it, no messages between agents cross a share.
+  relayIn = null,
   timing = {}
 }) {
   const info = (msg) => log?.info?.('liveshare', msg)
@@ -1218,6 +1223,114 @@ export function registerLiveShare({
     if (res.ok) noteAction(ctx.guest, { op: req.op, project: req.project, args: { paneTitle: paneTitle(req.project, a.pane) } })
     return res
   }
+  // --- Messages between agents across a share (shareRelay.js) ------------------
+  // Host: a guest's agent writes to an agent of a project it sees. The window
+  // checks that pane and asks its user (the first time for these two); then
+  // the message waits for that agent like one from another project.
+  addOps(RELAY_OPS, (req, ctx, s) => relayRequest(req, ctx, s))
+  const relayRequests = new Map() // request id -> { resolve, timer, guestId, person }
+  const relayTimes = new Map() // person -> when its agents' messages reached the window
+  // The guests' agents that wrote, by the id the host's agents answer them by:
+  // peer id -> { guestId, pane (theirs), hostPane, project }.
+  const relayPeers = new Map()
+  let nextRelay = 1
+  async function relayRequest(req, ctx, s) {
+    const a = cleanRelaySend(req.args)
+    if (!a) return { ok: false, code: 'bad-args' }
+    if (typeof relayIn !== 'function' || sharing !== s) return { ok: false, code: 'bad-op' }
+    if (ctx.rights.type !== true) return { ok: false, code: 'forbidden' }
+    // A pane of that project the guest sees: a terminal, or one in chat mode.
+    const seen = () => (homes(s).get(a.pane) || chatHomes(s).get(a.pane)) === req.project
+    if (!seen()) return { ok: false, code: 'not-found' }
+    // Nor to an agent or a model its agents rule leaves out.
+    const ruleOk = () => {
+      const rule = effectiveAgentRule(ctx.rights.agents, shareSettings.agents)
+      if (!ruleRestricts(rule)) return true
+      const pane = paneView(a.pane)
+      return !!pane && !pane.unsure && paneTypeAllowed(rule, pane)
+    }
+    if (!ruleOk()) return { ok: false, code: 'forbidden' }
+    // The person, whatever its connection: its agents are answered after a reconnection too.
+    const person = typeof ctx.person === 'string' ? ctx.person : ctx.guest.id
+    // One question at a time on the host's screen per person, and so many an hour.
+    for (const r of relayRequests.values()) if (r.person === person) return { ok: false, code: 'busy' }
+    const hour = (relayTimes.get(person) || []).filter((t) => Date.now() - t < 60 * 60 * 1000)
+    if (hour.length >= RELAY_HOURLY) return { ok: false, code: 'busy' }
+    relayTimes.set(person, [...hour, Date.now()])
+    const peer = relayPeerId(person, a.from.id)
+    const owner = relayPeerId(person, '')
+    const request = `r${nextRelay++}`
+    const res = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        relayRequests.delete(request)
+        send('liveShare:hostRequest', { action: 'relayCancel', request })
+        resolve({ ok: false, code: 'unavailable' })
+      }, RELAY_WAIT_MS)
+      timer.unref?.()
+      relayRequests.set(request, { resolve, timer, guestId: ctx.guest.id, person })
+      send('liveShare:hostRequest', { action: 'relay', request, peer, owner, id: a.pane, project: req.project, guest: ctx.guest, from: { name: a.from.name, agent: a.from.agent, project: a.from.project }, text: a.text })
+    })
+    if (!res.ok) return res
+    if (!ctx.recheck() || sharing !== s || !seen() || ctx.rights.type !== true || !ruleOk()) return { ok: false, code: 'revoked' }
+    const guestName = relayWords(cleanName(ctx.guest.name), 32) || 'guest'
+    if (!relayIn(a.pane, { id: a.id, from: peer, fromName: a.from.name, fromAgent: a.from.agent, fromProject: a.from.project, fromWhere: `Live Share guest ${guestName}`, text: a.text, replyTo: a.replyTo })) return { ok: false, code: 'busy' }
+    relayPeers.delete(peer)
+    relayPeers.set(peer, { person, pane: a.from.id, hostPane: a.pane, project: req.project })
+    while (relayPeers.size > MAX_PEERS) relayPeers.delete(relayPeers.keys().next().value)
+    info(`guest ${guestName}: its agent ${a.from.name} wrote to pane ${a.pane}`)
+    return { ok: true, data: {} }
+  }
+  function endRelayRequests(which = () => true) {
+    for (const [request, r] of [...relayRequests]) {
+      if (!which(r)) continue
+      relayRequests.delete(request)
+      clearTimeout(r.timer)
+      send('liveShare:hostRequest', { action: 'relayCancel', request })
+      r.resolve({ ok: false, code: 'revoked' })
+    }
+  }
+  // An agent of this computer sends (agentTerminal.js relaySend, once its user
+  // allowed it): to a host's agent (this Tessel is the guest), or back to a
+  // guest's agent that wrote to it (this Tessel is the host).
+  // -> { ok } or { ok: false, code }.
+  async function relayOut({ remote, from, id, text, replyTo } = {}) {
+    if (!remote || !from || !isRelayPane(from.id)) return { ok: false, code: 'bad-args' }
+    const body = { id, text, ...(replyTo ? { replyTo } : {}) }
+    if (remote.kind === 'host') {
+      const g = joined
+      const pane = g && g.state === 'joined' ? hostPaneOf(g, remote.pane) : null
+      if (!pane) return { ok: false, code: 'offline' }
+      let res
+      try {
+        res = await guestRequest('relay.send', str(remote.project, 80), { pane, ...body, from: { id: from.id, name: from.name, agent: from.agent, project: from.project } }, { timeoutMs: RELAY_WAIT_MS + 15000 })
+      } catch {
+        return { ok: false, code: 'offline' }
+      }
+      if (!res || res.ok !== true) return { ok: false, code: str(res && res.code, 40) || 'failed' }
+      // Its answers are taken from that pane, for this one, from now on.
+      if (joined === g) g.relayPairs.add(`${from.id}|${pane}`)
+      return { ok: true }
+    }
+    if (remote.kind === 'guest') {
+      const peer = isRelayPeer(remote.peer) ? relayPeers.get(remote.peer) : null
+      const server = sharing && sharing.state === 'sharing' ? sharing.server : null
+      // Only the agent that guest's agent wrote to answers it.
+      if (!peer || !server || peer.hostPane !== from.id) return { ok: false, code: 'gone' }
+      return server.relayTo(peer.person, peer.project, { to: peer.pane, from: peer.hostPane, ...body, name: from.name, agent: from.agent, project: from.project })
+    }
+    return { ok: false, code: 'bad-args' }
+  }
+  // Guest: the host's agent answers one of this computer's agents.
+  function onRelayMessage(g, raw) {
+    const m = cleanRelayMessage(raw)
+    if (!m || typeof relayIn !== 'function') return
+    // Only an answer: from a pane this agent wrote to, still shown here.
+    if (!g.relayPairs.has(`${m.to}|${m.from}`)) return
+    const pane = g.panes.get(m.from) || g.chats.get(m.from) || null
+    if (!pane || !pane.localId) return
+    const project = (g.projects.find((p) => p.id === pane.project) || {}).name
+    relayIn(m.to, { id: m.id, from: pane.localId, fromName: relayWords(pane.title) || m.name, fromAgent: m.agent, fromProject: relayWords(project, 100) || m.project, fromWhere: `Live Share, shared by ${relayWords(g.host, 32) || 'the host'}`, text: m.text, replyTo: m.replyTo })
+  }
   function endPasteRequests(which = () => true) {
     for (const [request, r] of [...pasteRequests]) {
       if (!which(r)) continue
@@ -1804,7 +1917,7 @@ export function registerLiveShare({
         // are readings to give.
         // The host's editor tabs always; its pages as links when this Tessel
         // can read them.
-        offers: (feature) => (feature === 'usage' ? !!usage : feature === 'links' ? !!linkFeed : feature === 'paste' ? !!images : feature === 'panes2' || feature === 'history' || feature === 'tabs'),
+        offers: (feature) => (feature === 'usage' ? !!usage : feature === 'links' ? !!linkFeed : feature === 'paste' ? !!images : feature === 'relay' ? typeof relayIn === 'function' : feature === 'panes2' || feature === 'history' || feature === 'tabs'),
         write: (id, data) => host.send('write', { id, data }),
         agents: () => hostAgents,
         agentDefault: () => shareSettings.agents || null,
@@ -1830,6 +1943,7 @@ export function registerLiveShare({
           // A guest that lost the type right (or left): its paste waiting
           // for the window is called off (an upload it left ends on its own).
           endPasteRequests((r) => !list.some((g) => g.id === r.guestId && g.state === 'joined' && g.rights && g.rights.type))
+          endRelayRequests((r) => !list.some((g) => g.id === r.guestId && g.state === 'joined' && g.rights && g.rights.type))
           pushHost()
         },
         onInviteBlocked: (id) => {
@@ -1883,6 +1997,9 @@ export function registerLiveShare({
     scope.reset()
     endTaskRequests('revoked')
     endPasteRequests()
+    endRelayRequests()
+    relayPeers.clear()
+    relayTimes.clear()
     pasteUploads.clear()
     endPanels()
     linkFeed?.stop()
@@ -2970,6 +3087,7 @@ export function registerLiveShare({
         onNotice: (code, about = {}) => joined === g && g.client === client && send('liveShare:notice', { code: str(code, 40), agent: cleanName(str(about.agent, 80)), model: cleanName(str(about.model, 80)) }),
         onPush: (topic, project, key, data) => joined === g && g.client === client && onGuestPush(g, topic, project, key, data),
         onCommandAsk: (msg) => joined === g && g.client === client && onCommandAsk(g, client, msg),
+        onRelay: (msg) => joined === g && g.client === client && onRelayMessage(g, msg),
         onProjects: (projects) => joined === g && g.client === client && onProjects(g, projects),
         onSnapshot: (remoteId, data, cols, rows) => {
           if (joined !== g || g.client !== client) return
@@ -3046,6 +3164,8 @@ export function registerLiveShare({
       state: 'connecting',
       panes: new Map(),
       byLocal: new Map(),
+      // Its agents this computer's agents wrote to ("<own pane>|<its pane>"): only their answers are taken.
+      relayPairs: new Set(),
       lastGen: new Map(), // pane id -> gen when it left
       projects: [],
       // What the host's Tessel speaks beyond the protocol (shareChat.js), its
@@ -3516,6 +3636,14 @@ export function registerLiveShare({
     }
   })
   // The window's answer to a guest's image paste: { request, ok, code }.
+  // The window's answer to a guest's agent writing to one of yours: { request, ok, code }.
+  ipcMain.on('liveShare:relayDone', (_evt, { request, ok, code } = {}) => {
+    const r = typeof request === 'string' ? relayRequests.get(request) : null
+    if (!r) return
+    relayRequests.delete(request)
+    clearTimeout(r.timer)
+    r.resolve(ok === true ? { ok: true } : { ok: false, code: ['not-found', 'forbidden', 'revoked', 'denied', 'no-tools', 'agent-outdated', 'off', 'unavailable'].includes(code) ? code : 'failed' })
+  })
   ipcMain.on('liveShare:pasteDone', (_evt, { request, ok, code } = {}) => {
     const r = typeof request === 'string' ? pasteRequests.get(request) : null
     if (!r) return
@@ -3889,6 +4017,7 @@ export function registerLiveShare({
     // Host: the share's settings, and the channel's ops and topics (the next
     // phases add theirs).
     shareSettings: () => ({ ...shareSettings }),
+    relayOut,
     addOps,
     addTopic: (topic, fn) => channelTopics.set(topic, fn),
     // Guest panes (the host's, shown here).
