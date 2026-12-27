@@ -1061,7 +1061,11 @@
       "openUrlsIn": "Ouvrir les liens web dans",
       "openUrlsInHint": "Les liens cliqués dans un terminal, un chat, un fichier Markdown ou le contrôle de source. Navigateur intégré : un nouvel onglet dans le projet en cours. Ctrl+clic (Cmd+clic sur Mac) ouvre un lien dans l'autre.",
       "openUrlsInBuiltin": "Navigateur intégré",
-      "openUrlsInSystem": "Navigateur du système"
+      "openUrlsInSystem": "Navigateur du système",
+      "sites": "Ce que les sites peuvent utiliser",
+      "sitesNone": "Aucun site n'a encore demandé. Un site qui veut votre micro, votre caméra, votre position ou vos notifications le demande dans sa page, et votre réponse s'affiche ici.",
+      "siteLine": "{{what}} : {{value}}",
+      "siteForget": "Oublier"
     },
     "tools": {
       "title": "Fenêtres et outils",

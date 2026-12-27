@@ -3,6 +3,7 @@
 // cookies and the agents' session.
 import { ref, inject, computed } from 'vue'
 import { t } from '../../i18n'
+import SiteList from './SiteList.vue'
 import SettingsToolRows from '../SettingsToolRows.vue'
 import { settings } from '../../settings'
 import { PAGES } from './settingsPages'
@@ -102,6 +103,10 @@ async function clearImportedCookies() {
           </button>
         </div>
       </div>
+    </div>
+    <div class="set-group">
+      <h3 class="set-group-title">{{ t('settings.browser.sites', 'What sites may use') }}</h3>
+      <SiteList v-if="shown('browser')" />
     </div>
     <div class="set-group">
       <h3 class="set-group-title">{{ t('settings.browser.agents', 'Agents and the browser') }}</h3>

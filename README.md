@@ -73,6 +73,15 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   A page prints only right after your own click (a page that prints by itself
   when it loads no longer opens the print dialog); right-click > **Print…**
   prints any page.
+- **Site permissions, as in Chrome**: a site that wants your microphone, camera,
+  location, notifications, clipboard or MIDI devices asks in its page: allow while
+  visiting, only this time, or never. The button beside the address shows what
+  the site may use and changes it; it turns red while the site records you, with
+  **Stop**. Your answers are listed in Settings > Browser. **Screen sharing**
+  lets you pick a tab, a window or a whole screen, with its sound, each time; a
+  page that tries to go around that choice is stopped. An agent can never answer
+  for you, a page it drives asks again even on a site you allowed, and the
+  agents' separate session and Live Share guests' pages get none of it.
 - **Memory, page by page**: the status bar's Resource Manager lists every
   browser page with the memory and CPU its processes use, apart from Tessel's
   own (main, window, graphics). **Sleep all**, or the moon on one page, ends

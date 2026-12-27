@@ -1,7 +1,7 @@
 import { createFileDownload } from './fileDownload'
 import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
-import { app, BrowserWindow, Menu, ipcMain, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess } from 'electron'
+import { app, BrowserWindow, Menu, ipcMain, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
 import os from 'os'
@@ -86,6 +86,7 @@ import { AGENT_INSTALLS, checkInstall } from './agentInstalls'
 import { createInstallLogs } from './installLog'
 import { writeBoardRule } from './agentMemory'
 import { claudeImageFile, codexImageFile, isPastedImage, isSavedPaste, PASTE_DIR } from './pastedImages'
+import { createSitePermissions } from './sitePermissions'
 import { createBrowserGuests, BROWSER_PARTITION, BROWSER_PARTITION_AGENT } from './browserGuest'
 import { listBrowsersForImport, importFromProfile, importFromFile } from './cookieImport/importer'
 import { detectBrowsers as detectBrowsersForImport } from './cookieImport/detect'
@@ -4135,11 +4136,35 @@ ipcMain.handle('clipboard:hasImage', () =>
 // way to a page (guestById) then gives only pages of their own session.
 // Off until the window says what the setting is (its first report comes at start).
 let agentBrowserSeparate = false
+// What each site may use (microphone, camera, location, notifications, a
+// shared screen): asked in the page's pane, kept per site (sitePermissions.js).
+const SITE_PERMISSIONS_FILE = join(app.getPath('userData'), 'browser-site-permissions.json')
+const sitePermissions = createSitePermissions({
+  load: () => readJsonSafe(SITE_PERMISSIONS_FILE).data,
+  save: (data) => writeJsonSafe(SITE_PERMISSIONS_FILE, data),
+  send,
+  log,
+  agentControls: (id) => agentBrowser.isControlling(id),
+  osAccess: (kind) => (typeof systemPreferences.getMediaAccessStatus === 'function' ? systemPreferences.getMediaAccessStatus(kind) : 'granted'),
+  pages: () => webContents.getAllWebContents().filter((wc) => !wc.isDestroyed() && browserGuests.pageById(wc.id) && wc.session === browserGuests.browserSession(BROWSER_PARTITION)),
+  screens: async () => {
+    const found = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: true })
+    return found.map((s) => ({
+      id: s.id,
+      kind: s.id.startsWith('screen:') ? 'screen' : 'window',
+      name: String(s.name || '').slice(0, 200),
+      thumbnail: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '',
+      icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : '',
+      source: { id: s.id, name: s.name }
+    }))
+  }
+})
 const browserGuests = createBrowserGuests({
   downloadsDir: () => app.getPath('downloads'),
   revealDownload: (file) => shell.showItemInFolder(file),
   agentControlsPage: (id) => agentBrowser.isControlling(id),
   agentActsOnPage: (id) => agentBrowser.isActing(id),
+  sitePermissions,
   // print() only after the user's click or key (src/preload/pageGuard.js).
   pageGuardPreload: join(__dirname, '../preload/pageGuard.js'),
   agentSessionOnly: () => agentBrowserSeparate,

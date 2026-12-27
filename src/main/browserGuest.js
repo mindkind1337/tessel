@@ -13,9 +13,10 @@
 //   Node, web security on.
 // - It only goes to http(s) pages (a link, a redirect); a new window opens in
 //   the same pane instead (the window is told); downloads use Save As in
-//   that session; no permission is granted but
-//   writing to the clipboard and full screen (camera, microphone, location,
-//   notifications, screen sharing: refused, the window says so). A page's
+//   that session; writing to the clipboard and full screen are granted;
+//   camera, microphone, location, notifications, screen sharing: the user is
+//   asked, per site (sitePermissions.js), in the main session only; the rest
+//   is refused, the window says so. A page's
 //   full screen (a video's button) covers Tessel's window, not the screen:
 //   only right after the user's click in the page (Chromium's rule), and
 //   Escape always ends it (the page cannot keep it).
@@ -38,6 +39,7 @@ import { pickerScript, clampPickPayload } from './browserPicker'
 import { t } from './i18n'
 import { isViewPartition, guardViewSession } from './liveShareView'
 import { createBrowserDownloads } from './browserDownloads'
+import { kindsOf } from './sitePermissions'
 
 export const BROWSER_PARTITION = 'persist:tessel-browser'
 // A second session for agent-driven pages, used only when the user turns on
@@ -59,11 +61,14 @@ const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024
 const CAPTURE_TIMEOUT_MS = 4000
 // Waiting for a click on the page.
 const PICK_TIMEOUT_MS = 10 * 60 * 1000
-// The only permissions a page gets: writing to the clipboard (a "Copy"
+// The permissions a page gets without asking: writing to the clipboard (a "Copy"
 // button) and full screen (a video's button: the page covers Tessel's
 // window; the window itself stays as it is, disableHtmlFullscreenWindowResize
 // on both the page and the window).
 const GRANTED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen'])
+// Refused without a word: a page reads the motion sensors for no reason of the
+// user's (a sign-in page's bot check), nothing is lost, nothing to decide.
+const QUIET_PERMISSIONS = new Set(['sensors'])
 // A new window counts only this soon after the user's own click or key in
 // the page (a popup blocker's rule); later, or with none, it is refused.
 const POPUP_GESTURE_MS = 1500
@@ -280,7 +285,7 @@ export function contextMenuItems(params = {}, nav = {}) {
 // agentSessionOnly() -> bool: Settings > Browser > "Agents use a separate
 // browser session". On, guestById (the agents' only way to a page) gives only
 // pages of the agents' own session, never the user's with its logins.
-export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, agentActsOnPage = () => false, pageGuardPreload = null, killProcess = (pid) => process.kill(pid) }) {
+export function createBrowserGuests({ getWindow, send, log = null, screenshotDir, electron, openExternal = null, onGuest = null, agentSessionOnly = () => false, downloadsDir = () => screenshotDir, revealDownload = () => {}, agentControlsPage = () => false, agentActsOnPage = () => false, pageGuardPreload = null, sitePermissions = null, killProcess = (pid) => process.kill(pid) }) {
   const { webContents, clipboard, nativeImage, session: electronSession, Menu = null } = electron
   // guest id -> { cancel } while an element is being picked.
   const picking = new Map()
@@ -332,9 +337,18 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
         warn(`the page guard could not be added: ${err.message}`)
       }
     }
+    // Asked, per site, only in the main session's own panes (sitePermissions.js):
+    // never in a sign-in popup's window, which has nowhere to ask.
+    const asks = sitePermissions && partition === BROWSER_PARTITION
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+      if (asks && wc && !wc.isDestroyed() && pageById(wc.id)) {
+        // The mouse held by a page (a game, a 3D view), as in Chrome: Escape
+        // gives it back. Not to a page an agent drives.
+        if (permission === 'pointerLock') return callback(agentControlsPage(wc.id) !== true)
+        if (kindsOf(permission, details)) return sitePermissions.request(wc, permission, callback, details)
+      }
       const ok = GRANTED_PERMISSIONS.has(permission)
-      if (!ok && shouldTellDenied(wc, permission)) {
+      if (!ok && !QUIET_PERMISSIONS.has(permission) && shouldTellDenied(wc, permission)) {
         send('browser:permissionDenied', {
           webContentsId: wc && !wc.isDestroyed() ? wc.id : null,
           permission: String(permission).slice(0, 60),
@@ -343,10 +357,10 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       }
       callback(ok)
     })
-    ses.setPermissionCheckHandler((wc, permission) => GRANTED_PERMISSIONS.has(permission))
-    // Screen sharing: never. null refuses it (an object without the video
+    ses.setPermissionCheckHandler((wc, permission, origin, details) => GRANTED_PERMISSIONS.has(permission) || !!(asks && sitePermissions.check(wc, permission, details, origin)))
+    // Screen sharing: what the user picked, else never. null refuses it (an object without the video
     // asked for makes Electron throw a TypeError in the main process).
-    if (typeof ses.setDisplayMediaRequestHandler === 'function') ses.setDisplayMediaRequestHandler((_req, callback) => callback(null))
+    if (typeof ses.setDisplayMediaRequestHandler === 'function') ses.setDisplayMediaRequestHandler((req, callback) => (asks ? sitePermissions.display(req, callback) : callback(null)))
     // Keep Chromium's authenticated response and native Save As dialog.
     ses.on('will-download', (event, item, wc) => {
       if (isViewPartition(partition) || !wc || !pageById(wc.id) || !/^(https?:|blob:)/i.test(item.getURL())) {
@@ -359,6 +373,15 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       }
     })
     return ses
+  }
+
+  // The page guard asks what the user decided (src/preload/pageGuard.js) and
+  // waits for the answer: a page that cannot ask the user gets "no" at once.
+  function refusePageQuestions(wc) {
+    if (!wc.ipc || typeof wc.ipc.on !== 'function') return
+    wc.ipc.on('tessel-page:permission', (event) => {
+      event.returnValue = 'deny'
+    })
   }
 
   const deniedAt = new Map()
@@ -441,6 +464,8 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
         warn(`watching a page failed: ${err.message}`)
       }
     }
+    if (sitePermissions && partitionOf(guest.session) === BROWSER_PARTITION) sitePermissions.attach(guest)
+    else refusePageQuestions(guest)
     // When the user last clicked or typed in the page, and whether Tessel's
     // window was in full screen then (a page needs that click to ask for full
     // screen, so it is the window's state from before the page's).
@@ -603,6 +628,10 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       if (canWatch()) guest.executeJavaScriptInIsolatedWorld(ESC_WORLD, [{ code }]).catch(() => {})
       else guest.executeJavaScript(code, false).catch(() => {})
     }
+    const exitPointerLock = () => {
+      if (guest.isDestroyed() || !canWatch()) return
+      guest.executeJavaScriptInIsolatedWorld(ESC_WORLD, [{ code: 'document.pointerLockElement && document.exitPointerLock()' }]).catch(() => {})
+    }
     const guard = (event, url) => {
       if (!allowedBrowserUrl(url)) {
         event.preventDefault()
@@ -655,6 +684,8 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
         setImmediate(exitPageFullScreen)
         return
       }
+      // A page holding the mouse: Escape always gives it back.
+      if (escape) setImmediate(exitPointerLock)
       // Escape stops a page still loading; the page gets its Escape too.
       if (escape && !input.control && !input.alt && !input.meta) {
         // After the event, like the refused pages below (Electron 42 crashes
@@ -696,6 +727,7 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       try {
         const wc = child && child.webContents
         if (!wc) return
+        refusePageQuestions(wc)
         // No menu at all (a hidden one still answers its shortcuts: DevTools, full screen).
         if (typeof child.removeMenu === 'function') child.removeMenu()
         if (typeof child.setMenuBarVisibility === 'function') child.setMenuBarVisibility(false)
@@ -1205,6 +1237,7 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
   }
 
   function register(ipcMain) {
+    if (sitePermissions) sitePermissions.register(ipcMain, { guestFor, fromWindow })
     ipcMain.handle('browser:downloads', (event, id) => guestFor(event, id) ? downloads.list(id) : [])
     ipcMain.handle('browser:cancelDownload', (event, id, downloadId) => !!guestFor(event, id) && downloads.cancel(id, downloadId))
     ipcMain.handle('browser:revealDownload', (event, id, downloadId) => !!guestFor(event, id) && downloads.show(id, downloadId))

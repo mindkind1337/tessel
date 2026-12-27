@@ -93,7 +93,7 @@ function setup(opts = {}) {
   }
   const log = { warn: vi.fn() }
   const openExternal = vi.fn()
-  const bg = createBrowserGuests({ getWindow: () => win, send: (ch, payload) => sent.push([ch, payload]), log, screenshotDir: dir, electron, openExternal, agentSessionOnly: opts.agentSessionOnly, ...(opts.agentControlsPage ? { agentControlsPage: opts.agentControlsPage } : {}), ...(opts.agentActsOnPage ? { agentActsOnPage: opts.agentActsOnPage } : {}), ...(opts.pageGuardPreload ? { pageGuardPreload: opts.pageGuardPreload } : {}), ...(opts.killProcess ? { killProcess: opts.killProcess } : {}) })
+  const bg = createBrowserGuests({ getWindow: () => win, send: (ch, payload) => sent.push([ch, payload]), log, screenshotDir: dir, electron, openExternal, agentSessionOnly: opts.agentSessionOnly, ...(opts.agentControlsPage ? { agentControlsPage: opts.agentControlsPage } : {}), ...(opts.agentActsOnPage ? { agentActsOnPage: opts.agentActsOnPage } : {}), ...(opts.sitePermissions ? { sitePermissions: opts.sitePermissions } : {}), ...(opts.pageGuardPreload ? { pageGuardPreload: opts.pageGuardPreload } : {}), ...(opts.killProcess ? { killProcess: opts.killProcess } : {}) })
   bg.attachToWindow(win)
   const handlers = {}
   bg.register({ handle: (ch, fn) => (handlers[ch] = fn) })
@@ -1492,5 +1492,61 @@ describe('what the pages use, and putting them to sleep', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('what sites may use (sitePermissions.js)', () => {
+  const fakeSite = () => ({ attach: vi.fn(), register: vi.fn(), request: vi.fn((wc, p, cb) => cb(true)), check: vi.fn(() => true), display: vi.fn((req, cb) => cb('picked')) })
+  const ask = (ses, wc, permission, details = {}) => {
+    const cb = vi.fn()
+    ses.request(wc, permission, cb, details)
+    return cb
+  }
+
+  it("a pane of the main session asks; the motion sensors are refused without a word", () => {
+    const site = fakeSite()
+    const t = setup({ sitePermissions: site, agentSes: fakeSession() })
+    t.bg.browserSession()
+    const g = t.attach()
+    expect(site.attach).toHaveBeenCalledWith(g)
+    expect(ask(t.ses, g, 'media', { mediaTypes: ['audio'] })).toHaveBeenCalledWith(true)
+    expect(t.ses.check(g, 'media', 'https://page.test/', { mediaType: 'audio' })).toBe(true)
+    expect(ask(t.ses, g, 'pointerLock')).toHaveBeenCalledWith(true)
+    expect(ask(t.ses, g, 'sensors')).toHaveBeenCalledWith(false)
+    expect(t.sent.filter(([ch]) => ch === 'browser:permissionDenied')).toEqual([])
+    expect(ask(t.ses, g, 'hid')).toHaveBeenCalledWith(false)
+    expect(t.sent.filter(([ch]) => ch === 'browser:permissionDenied')).toHaveLength(1)
+    const cb = vi.fn()
+    t.ses.display({}, cb)
+    expect(cb).toHaveBeenCalledWith('picked')
+  })
+
+  it("the agents' own session is never asked for: refused, and the page guard told so", () => {
+    const site = fakeSite()
+    const agentSes = fakeSession()
+    const t = setup({ sitePermissions: site, agentSes })
+    t.bg.browserSession(BROWSER_PARTITION_AGENT)
+    const g = fakeGuest({ id: 9, host: t.win?.webContents, ses: agentSes })
+    g.ipc = new EventEmitter()
+    t.bg.onDidAttach(ev(), g)
+    expect(site.attach).not.toHaveBeenCalled()
+    const event = {}
+    g.ipc.emit('tessel-page:permission', event, 'microphone')
+    expect(event.returnValue).toBe('deny')
+    expect(ask(agentSes, g, 'media', { mediaTypes: ['audio'] })).toHaveBeenCalledWith(false)
+    expect(agentSes.check(g, 'media', '', { mediaType: 'audio' })).toBe(false)
+    const cb = vi.fn()
+    agentSes.display({}, cb)
+    expect(cb).toHaveBeenCalledWith(null)
+    expect(site.request).not.toHaveBeenCalled()
+  })
+
+  it('a page that is no pane of ours (a sign-in popup) is refused; the mouse is not held while an agent drives', () => {
+    const site = fakeSite()
+    const t = setup({ sitePermissions: site, agentControlsPage: () => true })
+    t.bg.browserSession()
+    const popup = { id: 50, isDestroyed: () => false, getURL: () => 'https://page.test/' }
+    expect(ask(t.ses, popup, 'media', { mediaTypes: ['audio'] })).toHaveBeenCalledWith(false)
+    expect(ask(t.ses, t.attach(), 'pointerLock')).toHaveBeenCalledWith(false)
   })
 })

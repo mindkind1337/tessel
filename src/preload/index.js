@@ -658,6 +658,17 @@ const api = {
     // The mouse's back/forward buttons with no page focused: for the active pane.
     onAppCommand: (cb) => subscribe('browser:appCommand', cb),
     onPermissionDenied: (cb) => subscribe('browser:permissionDenied', cb),
+    // What a site may use (src/main/sitePermissions.js). The page's state:
+    // { webContentsId, origin, kinds, once, inUse, blocked, shared, prompt }.
+    siteInfo: (id) => ipcRenderer.invoke('browser:siteInfo', id),
+    onSiteState: (cb) => subscribe('browser:siteState', cb),
+    siteAnswer: (id, promptId, decision) => ipcRenderer.invoke('browser:siteAnswer', id, promptId, decision),
+    siteSources: (id, promptId) => ipcRenderer.invoke('browser:siteSources', id, promptId),
+    siteShare: (id, promptId, sourceId, audio) => ipcRenderer.invoke('browser:siteShare', id, promptId, sourceId, audio),
+    siteSet: (id, kind, value) => ipcRenderer.invoke('browser:siteSet', id, kind, value),
+    siteStopCapture: (id) => ipcRenderer.invoke('browser:siteStopCapture', id),
+    siteList: () => ipcRenderer.invoke('browser:siteList'),
+    siteForget: (origin) => ipcRenderer.invoke('browser:siteForget', origin),
     onDownloadBlocked: (cb) => subscribe('browser:downloadBlocked', cb),
     // A page starts or stops making sound ({ webContentsId, audible }).
     onAudio: (cb) => subscribe('browser:audio', cb),

@@ -26,6 +26,8 @@
 import { ref, shallowRef, computed, watch, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import BrowserDownloads from './BrowserDownloads.vue'
 import BrowserPasswords from './BrowserPasswords.vue'
+import SiteInfo from './SiteInfo.vue'
+import SitePrompt from './SitePrompt.vue'
 import {
   ArrowLeft,
   ArrowRight,
@@ -186,6 +188,25 @@ const designActive = ref(false)
 // An agent driving this page (its browser tools, src/main/agentBrowser.js):
 // { agent } while it does; the badge's Stop takes the page back.
 const agentControl = ref(null)
+// What this site may use, asks for and records (src/main/sitePermissions.js).
+const siteState = ref(null)
+watch(guestId, async (id) => {
+  siteState.value = null
+  const api = window.shellApi && window.shellApi.browser
+  if (id == null || !api || typeof api.siteInfo !== 'function') return
+  const info = await Promise.resolve(api.siteInfo(id)).catch(() => null)
+  // A state said meanwhile is newer.
+  if (info && guestId.value === id && !siteState.value) onSiteState(info)
+})
+function onSiteState(state) {
+  siteState.value = state
+  keepIfNeeded()
+}
+// Out of sight, the page stays drawn (unseen) while an agent drives it or a
+// site records it as a shared tab (pageHost.js).
+function keepIfNeeded() {
+  if (page) keepDrawn(page, !!agentControl.value || !!(siteState.value && siteState.value.shared))
+}
 const agentText = computed(() =>
   agentControl.value && agentControl.value.agent
     ? t('browser.agent.controlling', '{{agent}} is driving', { agent: agentControl.value.agent })
@@ -912,9 +933,9 @@ function subscribe(api) {
   }
   on('onAgentControl', (ev) => {
     agentControl.value = ev.active ? { agent: String(ev.agent || '').slice(0, 60) } : null
-    // Out of sight, it stays drawn (unseen) while an agent drives it (pageHost.js).
-    if (page) keepDrawn(page, !!ev.active)
+    keepIfNeeded()
   })
+  on('onSiteState', onSiteState)
   on('onPermissionDenied', (ev) => {
     if (ctx.toast) ctx.toast(permissionNotice(ev), { timeout: 6000 })
   })
@@ -1208,7 +1229,7 @@ defineExpose({ navigate, focusAddress })
         </div>
 
         <form class="bp-address" :class="{ invalid: !!addressError }" data-test="browser-address" @submit.prevent="submitAddress" @click="addressEl && addressEl.focus()">
-          <Globe :size="15" class="bp-address-icon" aria-hidden="true" />
+          <SiteInfo :guest-id="guestId" :state="siteState" @reload="reload()" />
           <input
             ref="addressEl"
             v-model="addressText"
@@ -1407,6 +1428,8 @@ defineExpose({ navigate, focusAddress })
       <div ref="pageEl" class="bp-page" :class="{ hosted }" data-test="browser-page" @pointerleave="saveScroll">
         <!-- Over the page: in its box when it lives in the page layer. -->
         <Teleport :to="overlayTarget" :disabled="!overlayTarget">
+
+        <SitePrompt v-if="siteState && siteState.prompt" :guest-id="guestId" :prompt="siteState.prompt" @notice="(text) => ctx.toast && ctx.toast(text, { timeout: 12000 })" />
 
         <!-- Orca's find bar: top right of the page. -->
         <div v-if="findOpen" class="bp-find" role="search" data-test="browser-find" @mousedown.stop>
@@ -1676,11 +1699,6 @@ defineExpose({ navigate, focusAddress })
 
 .bp-address.invalid {
   border-color: var(--danger);
-}
-
-.bp-address-icon {
-  flex: 0 0 auto;
-  color: var(--text-dim);
 }
 
 .bp-address-input {
