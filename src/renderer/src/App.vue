@@ -40,6 +40,7 @@ import DevUpdateDialog from './components/DevUpdateDialog.vue'
 import UpdateCard from './components/UpdateCard.vue'
 import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
+import { glass, paintGlass } from './windowGlass'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
 import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels, rereadHostModelsSoon } from './agentModels'
@@ -4284,9 +4285,30 @@ function setPinOpacity(percent) {
 watch(
   () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1),
   (opacity) => {
+    // A see-through window (Settings > General) fades only its backgrounds,
+    // the text keeps all its opacity (windowGlass.js); otherwise the whole window.
+    if (glass.active) {
+      glass.alpha = opacity
+      paintGlass()
+      opacity = 1
+    }
     if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(opacity)
   },
   { immediate: true }
+)
+// Another theme: the faded backgrounds are painted again from its colours.
+watch(
+  () => settings.theme,
+  () => {
+    if (glass.active && glass.alpha < 1) paintGlass()
+  }
+)
+// Settings > General, "Transparent window": saved for the window's next start.
+watch(
+  () => settings.glassWindow,
+  (on) => {
+    if (window.shellApi.setWindowGlass) window.shellApi.setWindowGlass(!!on)
+  }
 )
 
 function applyGrid(v) {

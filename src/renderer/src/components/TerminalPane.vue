@@ -15,6 +15,7 @@ import LiveShareReaders from './LiveShareReaders.vue'
 import LiveSharePresence from './LiveSharePresence.vue'
 import { settings, fontStack } from '../settings'
 import { terminalTheme } from '../themes'
+import { glass, withAlpha } from '../windowGlass'
 
 // Mouse-reporting modes (X10, normal, button, any-event, UTF-8, SGR, urxvt).
 const MOUSE_MODES = [9, 1000, 1002, 1003, 1005, 1006, 1015]
@@ -2346,7 +2347,11 @@ function selectionText() {
 
 // The theme of this pane's terminal, with the cursor's opacity.
 function paneTheme() {
-  return composeTerminalTheme(terminalTheme(settings.theme), settings.cursorOpacity)
+  const theme = composeTerminalTheme(terminalTheme(settings.theme), settings.cursorOpacity)
+  // See-through window (windowGlass.js): the background fades with the pin's
+  // slider, the text keeps its colours.
+  const background = glass.active && glass.alpha < 1 ? withAlpha(theme.background, glass.alpha) : null
+  return background ? { ...theme, background } : theme
 }
 
 function copySelection() {
@@ -3556,6 +3561,8 @@ onMounted(() => {
     cursorStyle: settings.cursorStyle,
     scrollback: settings.scrollback,
     allowProposedApi: true,
+    // A see-through window: the terminal's background can fade (set before open).
+    allowTransparency: glass.active,
     windowsPty: windowsPtyOptions(),
     theme,
     ...terminalSettingOptions(settings, theme),
@@ -4190,7 +4197,7 @@ watch(isActive, (a) => {
 
 // Live settings. Text metrics changes refit right away.
 watch(
-  () => [settings.theme, settings.cursorOpacity],
+  () => [settings.theme, settings.cursorOpacity, glass.alpha],
   () => {
     if (term) term.options.theme = paneTheme()
   }

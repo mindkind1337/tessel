@@ -657,7 +657,9 @@ like VS Code Live Share:
   you click elsewhere; it is saved, so Tessel comes back pinned at the next launch.
   While pinned, a slider beside the pin makes the whole window see-through (20% to
   100%, saved too), to watch what is behind Tessel and still read its terminals;
-  unpinned, the window is opaque again.
+  unpinned, the window is opaque again. With **Transparent window** on (Settings →
+  General, from the next start), the slider fades only the backgrounds: the text of
+  the terminals and of the interface keeps all its opacity.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - Low CPU and GPU use: hidden terminals stop drawing while agents work.

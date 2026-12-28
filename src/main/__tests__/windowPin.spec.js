@@ -37,12 +37,18 @@ function load({ pinned = false } = {}) {
     getOpacity: () => mainWindow.opacity
   }
   const handlers = {}
+  const saved = {}
   const ctx = {
     mainWindow,
     ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
     fromMainWindow: (event) => event.sender === webContents,
     CliError: Error,
-    t: (k, en) => en
+    t: (k, en) => en,
+    // The see-through window's saved choice (window-glass.json).
+    fs: { writeFileSync: (file, text) => (saved[file] = text) },
+    glassFile: () => 'window-glass.json',
+    glassAsked: () => (saved['window-glass.json'] ? JSON.parse(saved['window-glass.json']).on === true : false),
+    windowGlass: false
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
@@ -77,6 +83,25 @@ describe('pinning the window above the others', () => {
     set({ sender: webContents }, 0.4)
     expect(set({ sender: {} }, 1)).toBe(1)
     expect(mainWindow.opacity).toBe(0.4)
+  })
+
+  it('the transparent window is saved for the next start; the window as it is now is said too', () => {
+    const { handlers, webContents } = load()
+    const set = handlers['window:setGlass']
+    expect(set({ sender: webContents }, true)).toEqual({ active: false, asked: true })
+    expect(set({ sender: webContents }, 'yes')).toEqual({ active: false, asked: false })
+    // Another page cannot ask for it.
+    expect(set({ sender: {} }, true)).toEqual({ active: false, asked: false })
+  })
+
+  it('a window made see-through: created transparent, its title bar strip clear, the page told', () => {
+    const create = slice('function createWindow() {', 'webviewTag: true')
+    expect(create).toContain('windowGlass = glassAsked()')
+    expect(create).toContain("backgroundColor: windowGlass ? '#00000000' : '#101216'")
+    expect(create).toContain('...(windowGlass ? { transparent: true } : {})')
+    expect(create).toContain("color: windowGlass ? '#00000000' : '#101216'")
+    expect(create).toContain("...(windowGlass ? ['--tessel-glass'] : [])")
+    expect(slice("ipcMain.on('window:theme'", 'height: 39 })')).toContain("...(windowGlass ? { color: '#00000000' } : {})")
   })
 
   it('bringing the window to the front (tessel command) keeps a pinned window pinned', () => {

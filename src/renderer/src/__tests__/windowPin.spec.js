@@ -21,13 +21,16 @@ describe("the toolbar's pin", () => {
     expect(settings.alwaysOnTop).toBe(false)
   })
 
-  function load(state) {
+  function load(state, { glassActive = false } = {}) {
     const setAlwaysOnTop = vi.fn()
     const setWindowOpacity = vi.fn()
-    const ctx = { settings: state, watch, computed, window: { shellApi: { setAlwaysOnTop, setWindowOpacity } } }
+    const setWindowGlass = vi.fn()
+    const glass = reactive({ active: glassActive, alpha: 1 })
+    const paintGlass = vi.fn()
+    const ctx = { settings: state, watch, computed, glass, paintGlass, window: { shellApi: { setAlwaysOnTop, setWindowOpacity, setWindowGlass } } }
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
-    return { ctx, setAlwaysOnTop, setWindowOpacity }
+    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, glass, paintGlass }
   }
 
   it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
@@ -71,6 +74,35 @@ describe("the toolbar's pin", () => {
     state.alwaysOnTop = true
     await nextTick()
     expect(setWindowOpacity).toHaveBeenLastCalledWith(0.45)
+  })
+
+  it('a window made see-through: the slider fades the backgrounds only, the window itself stays opaque', async () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.5, theme: 'classic', glassWindow: true })
+    const { ctx, setWindowOpacity, glass, paintGlass } = load(state, { glassActive: true })
+    expect(glass.alpha).toBe(0.5)
+    expect(paintGlass).toHaveBeenCalled()
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
+    ctx.setPinOpacity(30)
+    await nextTick()
+    expect(glass.alpha).toBe(0.3)
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
+    // Another theme: painted again; unpinned: backgrounds whole again.
+    paintGlass.mockClear()
+    state.theme = 'warp'
+    await nextTick()
+    expect(paintGlass).toHaveBeenCalledTimes(1)
+    state.alwaysOnTop = false
+    await nextTick()
+    expect(glass.alpha).toBe(1)
+  })
+
+  it('the transparent window setting is passed on for the next start', async () => {
+    const state = reactive({ alwaysOnTop: false, pinOpacity: 1, theme: 'classic', glassWindow: false })
+    const { setWindowGlass } = load(state)
+    state.glassWindow = true
+    await nextTick()
+    expect(setWindowGlass).toHaveBeenLastCalledWith(true)
+    expect(settings.glassWindow).toBe(false) // off by default
   })
 
   it('opaque by default; a saved opacity outside 20%..100% is not taken', () => {

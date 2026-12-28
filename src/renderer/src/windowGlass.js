@@ -1,0 +1,61 @@
+// The see-through window (Settings > General, "Transparent window"): the window
+// is created transparent (main, at its start) and the pin's slider fades only
+// its backgrounds, whatever the theme; the text keeps all its opacity.
+// Terminals read glass.alpha for their own background (TerminalPane).
+import { reactive } from 'vue'
+
+export const glass = reactive({
+  // Created see-through (preload, from the window's arguments); a change of the
+  // setting waits for the next start.
+  active: typeof window !== 'undefined' && !!(window.shellApi && window.shellApi.windowGlassActive),
+  // How opaque the backgrounds are: 1 = as the theme paints them.
+  alpha: 1
+})
+
+// The theme's background colours that fade (style.css, themes.css and the
+// palette themes all set these).
+export const GLASS_VARS = ['--chrome', '--surface', '--surface-2', '--surface-3', '--term', '--backdrop']
+
+// '#101216', '#123', 'rgb(16, 18, 22)' or 'rgba(...)' -> that colour at this
+// opacity; null for a colour it cannot read.
+export function withAlpha(color, alpha) {
+  const c = String(color || '').trim()
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c)
+  if (m) {
+    const h = m[1].length === 3 ? [...m[1]].map((x) => x + x).join('') : m[1]
+    return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${alpha})` // i18n-ignore
+  }
+  m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(c)
+  return m ? `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alpha})` : null // i18n-ignore
+}
+
+const STYLE_ID = 'tessel-glass'
+
+// Paints the backgrounds at glass.alpha over the current theme's colours; call
+// it again after a theme change. One style element with !important rules, so
+// the theme's own variables (inline ones of a palette theme too) stay as they
+// are underneath and come back whole at full opacity.
+export function paintGlass(doc = document) {
+  const root = doc.documentElement
+  let el = doc.getElementById(STYLE_ID)
+  // Read the theme's own colours, not the faded ones.
+  root.classList.remove('glass')
+  const a = glass.active ? Math.min(1, Math.max(0, Number(glass.alpha))) : 1
+  if (!(a < 1)) {
+    if (el) el.textContent = ''
+    return
+  }
+  const cs = doc.defaultView.getComputedStyle(root)
+  const decls = []
+  for (const name of GLASS_VARS) {
+    const value = withAlpha(cs.getPropertyValue(name), a)
+    if (value) decls.push(`${name}: ${value} !important;`) // i18n-ignore
+  }
+  if (!el) {
+    el = doc.createElement('style')
+    el.id = STYLE_ID
+    doc.head.appendChild(el)
+  }
+  el.textContent = `:root.glass { ${decls.join(' ')} }` // i18n-ignore
+  root.classList.add('glass')
+}

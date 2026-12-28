@@ -5974,7 +5974,8 @@ ipcMain.on('window:theme', (event, theme) => {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return
   if (typeof theme !== 'string') return
   windowTheme = theme.slice(0, 64)
-  mainWindow.setTitleBarOverlay({ ...titleBarColors(theme), height: 39 })
+  // See-through window: the buttons' strip stays clear, the page's own bar shows under it.
+  mainWindow.setTitleBarOverlay({ ...titleBarColors(theme), ...(windowGlass ? { color: '#00000000' } : {}), height: 39 })
 })
 // After an update: { from, to } once, on the first start of the new version.
 ipcMain.handle('update:justInstalled', () => {
@@ -6002,13 +6003,32 @@ app.on('web-contents-created', (_event, contents) => {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
+// The see-through window (Settings > General, "Transparent window"): created
+// transparent when it was asked for, so the pin's slider can fade its
+// backgrounds while the text keeps all its opacity (setOpacity fades
+// everything). Windows only makes a window transparent at its creation: a
+// change takes effect at the next start.
+function glassFile() {
+  return join(app.getPath('userData'), 'window-glass.json')
+}
+function glassAsked() {
+  try {
+    return JSON.parse(fs.readFileSync(glassFile(), 'utf8')).on === true
+  } catch {
+    return false
+  }
+}
+let windowGlass = false
 function createWindow() {
+  windowGlass = glassAsked()
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 640,
     minHeight: 400,
-    backgroundColor: '#101216',
+    // See-through: nothing painted under the page, whose backgrounds fade.
+    backgroundColor: windowGlass ? '#00000000' : '#101216',
+    ...(windowGlass ? { transparent: true } : {}),
     title: 'Tessel',
     autoHideMenuBar: true,
     // Merge the title bar and our toolbar into one unified bar: hide the native
@@ -6018,14 +6038,14 @@ function createWindow() {
     ...(fs.existsSync(appIconPath()) ? { icon: appIconPath() } : {}),
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#101216',
+      color: windowGlass ? '#00000000' : '#101216',
       symbolColor: '#d6d9df',
       height: 39
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      // Lets the window mark itself as the dev build.
-      additionalArguments: app.isPackaged ? [] : ['--tessel-dev'],
+      // Lets the window mark itself as the dev build, and as see-through.
+      additionalArguments: [...(app.isPackaged ? [] : ['--tessel-dev']), ...(windowGlass ? ['--tessel-glass'] : [])],
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
@@ -6337,6 +6357,18 @@ ipcMain.handle('window:setOpacity', (event, value) => {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : 1
   mainWindow.setOpacity(Math.min(1, Math.max(MIN_WINDOW_OPACITY, n)))
   return mainWindow.getOpacity()
+})
+// Settings > General, "Transparent window": saved for the next start (the
+// window is made see-through only when it is created). -> { active, asked }.
+ipcMain.handle('window:setGlass', (event, on) => {
+  if (fromMainWindow(event)) {
+    try {
+      fs.writeFileSync(glassFile(), JSON.stringify({ on: on === true }))
+    } catch {
+      /* not saved: asked stays as it was */
+    }
+  }
+  return { active: windowGlass, asked: glassAsked() }
 })
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),

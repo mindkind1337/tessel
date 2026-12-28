@@ -8,9 +8,13 @@ import SetupCheck from './SetupCheck.vue'
 import { settings, resetSettings } from '../../settings'
 import { PAGES } from './settingsPages'
 import { useSettingsShell } from './settingsShell'
-import { inject } from 'vue'
+import { glass } from '../../windowGlass'
+import { computed, inject } from 'vue'
 
 const { page, searching, shown, emit } = useSettingsShell()
+
+// The see-through window is made at the window's start: asked for and not yet in place.
+const glassRestart = computed(() => !!settings.glassWindow !== glass.active)
 
 // Reset every setting: asked first (App.vue's askConfirm, else the browser's).
 const askConfirm = inject('askConfirm', null)
@@ -55,6 +59,14 @@ async function resetAll() {
             <span class="set-hint">{{ t('settings.general.startAsleepHint', 'At launch, agents and terminals stay asleep: nothing runs until you open its pane. One still running is kept.') }}</span>
           </div>
           <input v-model="settings.startAsleep" type="checkbox" class="set-switch" />
+        </label>
+        <label class="set-row" data-test="glass-window">
+          <div class="set-label">
+            {{ t('settings.general.glassWindow', 'Transparent window: the text stays sharp') }}
+            <span class="set-hint">{{ t('settings.general.glassWindowHint', "With the pin, its slider fades only the backgrounds; the terminals' text keeps all its opacity. Takes effect when Tessel starts again.") }}</span>
+            <span v-if="glassRestart" class="set-hint" data-test="glass-restart">{{ t('settings.general.glassWindowRestart', 'Restart Tessel to apply it.') }}</span>
+          </div>
+          <input v-model="settings.glassWindow" type="checkbox" class="set-switch" />
         </label>
         <label class="set-row">
           <div class="set-label">

@@ -26,6 +26,9 @@ function onShared(channel, cb) {
 const api = {
   // True in the dev build (not the installed app); the toolbar shows it.
   isDev: process.argv.includes('--tessel-dev'),
+  // True when this window was created see-through (Settings > General,
+  // "Transparent window"): the pin's slider fades only its backgrounds.
+  windowGlassActive: process.argv.includes('--tessel-glass'),
   // The build's sub id: { count, hash, text } | null (src/main/buildId.js).
   build: () => ipcRenderer.invoke('app:build'),
   listShells: () => ipcRenderer.invoke('shells:list'),
@@ -1028,6 +1031,8 @@ const api = {
   setAlwaysOnTop: (on) => ipcRenderer.invoke('window:setAlwaysOnTop', on === true),
   // The whole window's opacity (0.2..1, the pinned window's slider) -> the opacity now.
   setWindowOpacity: (value) => ipcRenderer.invoke('window:setOpacity', Number(value)),
+  // Ask for a see-through window at the next start -> { active, asked }.
+  setWindowGlass: (on) => ipcRenderer.invoke('window:setGlass', on === true),
 
   // Subscriptions return an unsubscribe function.
   onData: (cb) => onShared('pty:data', cb),
