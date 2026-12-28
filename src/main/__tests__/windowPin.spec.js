@@ -35,11 +35,19 @@ function load({ pinned = false } = {}) {
     opacity: 1,
     setOpacity: vi.fn((v) => (mainWindow.opacity = v)),
     getOpacity: () => mainWindow.opacity,
-    setIgnoreMouseEvents: vi.fn()
+    setIgnoreMouseEvents: vi.fn(),
+    isVisible: () => true,
+    focused: false,
+    isFocused: () => mainWindow.focused,
+    moveTop: vi.fn()
   }
   const handlers = {}
   const saved = {}
+  // The pin guard's interval, run by hand.
+  const timers = { ticks: [], cleared: 0 }
   const ctx = {
+    setInterval: (fn) => (timers.ticks.push(fn), { unref() {} }),
+    clearInterval: () => timers.cleared++,
     mainWindow,
     ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
     fromMainWindow: (event) => event.sender === webContents,
@@ -53,7 +61,7 @@ function load({ pinned = false } = {}) {
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
-  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents }
+  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers }
 }
 
 describe('pinning the window above the others', () => {
@@ -121,6 +129,38 @@ describe('pinning the window above the others', () => {
     const create = slice('function createWindow() {', "mainWindow.on('closed'")
     expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
     expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
+  })
+
+  it('pinned, Tessel takes its place on top again when a window pushes it down (Alt+Tab to a game), without taking the focus', () => {
+    const { handlers, webContents, mainWindow, timers } = load()
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, true)
+    // The highest level Windows has for a window kept on top.
+    expect(mainWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
+    expect(timers.ticks).toHaveLength(1)
+    const tick = timers.ticks[0]
+    // Another window in front: back on top, never activated.
+    tick()
+    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+    expect(mainWindow.focus).not.toHaveBeenCalled()
+    // Tessel in front itself, or minimized: left as it is.
+    mainWindow.focused = true
+    tick()
+    mainWindow.focused = false
+    mainWindow.isMinimized = () => true
+    tick()
+    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+    mainWindow.isMinimized = () => false
+    // Unpinned: the guard stops, and a tick left over does nothing.
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
+    expect(timers.cleared).toBeGreaterThan(0)
+    tick()
+    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+  })
+
+  it('losing the focus while pinned brings it back on top a moment later; closing the window stops the guard', () => {
+    const create = slice('function createWindow() {', "mainWindow.on('closed', () => {")
+    expect(create).toContain("mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))")
+    expect(slice("mainWindow.on('closed', () => {", 'mainWindow = null')).toContain('guardPin(false)')
   })
 
   it('bringing the window to the front (tessel command) keeps a pinned window pinned', () => {

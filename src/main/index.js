@@ -6231,7 +6231,11 @@ function createWindow() {
     automations.setWindowReady(false)
     cliBridge.windowGone()
   })
+  // Pinned and Alt+Tab'd away: back on top once the other window has come in
+  // front (pinBackOnTop; the guard's interval does the rest).
+  mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))
   mainWindow.on('closed', () => {
+    guardPin(false)
     mainWindow = null
     automations.setWindowReady(false)
     cliBridge.windowGone()
@@ -6345,15 +6349,39 @@ function cliFocusWindow() {
   // moment brings the window to the front all the same. A window pinned on
   // top (the toolbar's pin) stays pinned.
   const pinned = mainWindow.isAlwaysOnTop()
-  mainWindow.setAlwaysOnTop(true)
+  mainWindow.setAlwaysOnTop(true, pinned ? PIN_LEVEL : 'floating')
   mainWindow.focus()
   if (!pinned) mainWindow.setAlwaysOnTop(false)
+}
+// The pin, against windows that push it down: Alt+Tab to a game that makes
+// itself topmost (full screen or borderless), another window put on top.
+// While pinned, Tessel takes its place on top again right after losing the
+// focus and then every PIN_GUARD_MS, without taking the focus (moveTop does
+// not activate), so the window in front keeps the keyboard.
+const PIN_LEVEL = 'screen-saver'
+const PIN_GUARD_MS = 1500
+let pinGuard = null
+function pinBackOnTop() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return false
+  if (mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFocused()) return false
+  mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
+  mainWindow.moveTop()
+  return true
+}
+function guardPin(on) {
+  if (pinGuard) clearInterval(pinGuard)
+  pinGuard = null
+  if (!on) return
+  pinGuard = setInterval(pinBackOnTop, PIN_GUARD_MS)
+  if (pinGuard.unref) pinGuard.unref()
 }
 // The toolbar's pin (Settings: alwaysOnTop): Tessel's window stays above every
 // other window, until it is unpinned. -> whether it is on top now.
 ipcMain.handle('window:setAlwaysOnTop', (event, on) => {
   if (!fromMainWindow(event)) return false
-  mainWindow.setAlwaysOnTop(on === true)
+  if (on === true) mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
+  else mainWindow.setAlwaysOnTop(false)
+  guardPin(on === true)
   return mainWindow.isAlwaysOnTop()
 })
 // The pinned window's see-through slider (Settings: pinOpacity): the whole

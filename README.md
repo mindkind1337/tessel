@@ -664,7 +664,9 @@ like VS Code Live Share:
   the terminals and of the interface keeps all its opacity. Also while pinned,
   **Clicks through Tessel** (the arrow beside the slider) sends every click to the
   window underneath, except on Tessel's top bar and its menus, where it is turned
-  off again; unpinning or reloading the window turns it off too.
+  off again; unpinning or reloading the window turns it off too. A pinned Tessel
+  takes its place on top again by itself when a window pushes it down (Alt+Tab to a
+  game that keeps itself on top), without taking the keyboard from that window.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - Low CPU and GPU use: hidden terminals stop drawing while agents work.
