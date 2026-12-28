@@ -79,6 +79,18 @@ describe('fitting the toolbar: one button at a time', () => {
   })
 })
 
+describe('the side panels\' two buttons', () => {
+  it('never go under "more" in a narrow window: they are not secondary buttons', () => {
+    for (const id of ['left-panel-toggle', 'right-panel-toggle']) {
+      const at = app.indexOf(`data-test="${id}"`)
+      const open = app.lastIndexOf('<button', at)
+      const tag = app.slice(open, at)
+      expect(tag).toContain('tb-panel-toggle')
+      expect(tag).not.toContain('tb-secondary')
+    }
+  })
+})
+
 describe('the right group: what style.css must keep', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n')
   const rule = (selector) => {

@@ -15560,10 +15560,12 @@ onBeforeUnmount(() => {
             <path v-if="!floating.state.open" d="M4.6 4.6l1.5 1.3-1.5 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
-        <!-- The two side panels, shown or hidden (filled half = shown). -->
+        <!-- The two side panels, shown or hidden (filled half = shown). Never
+             under "more" in a narrow window (not tb-secondary): they stay in the
+             bar unless Settings > Accessories hides them. -->
         <button
           v-if="barShows('leftPanel')"
-          class="tb-icon tb-panel-toggle tb-secondary"
+          class="tb-icon tb-panel-toggle"
           :title="t('app.toolbar.toggleSidebar', 'Toggle the left sidebar')"
           :aria-label="t('app.toolbar.toggleSidebar', 'Toggle the left sidebar')"
           :aria-pressed="!sidebarCollapsed"
@@ -15578,7 +15580,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           v-if="barShows('rightPanel')"
-          class="tb-icon tb-panel-toggle tb-secondary"
+          class="tb-icon tb-panel-toggle"
           :title="t('app.toolbar.toggleRightPanel', 'Toggle the right sidebar')"
           :aria-label="t('app.toolbar.toggleRightPanel', 'Toggle the right sidebar')"
           :aria-pressed="taskPanelOpen"
