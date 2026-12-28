@@ -61,3 +61,22 @@ describe('fitting the toolbar: the left group measured whole', () => {
     expect(ctx.toolbarTight.value).toBe(1)
   })
 })
+
+describe('the right group: what style.css must keep', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n')
+  const rule = (selector) => {
+    const start = css.indexOf(`\n${selector} {\n`)
+    if (start < 0) throw new Error(`style.css changed: ${selector}`)
+    return css.slice(start, css.indexOf('\n}', start))
+  }
+
+  it('a separator has its room inside its width: fitToolbar counts widths, a margin would be missed', () => {
+    expect(rule('.toolbar-sep')).toMatch(/width: 13px;/)
+    expect(rule('.toolbar-sep')).not.toContain('margin')
+  })
+
+  it('the unread count sits beside the bell, never over it nor over the next button', () => {
+    expect(rule('.notif-badge')).not.toContain('position: absolute')
+    expect(rule('.notif-wrap .tb-icon.counted')).toMatch(/width: auto;/)
+  })
+})

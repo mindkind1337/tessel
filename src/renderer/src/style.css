@@ -139,26 +139,50 @@ body.popup-open .toolbar {
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
-  border-radius: var(--radius);
-}
-.toolbar .tb-pin.pinned {
-  padding-right: 2px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .tb-opacity {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 2px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px 0 8px;
   color: var(--text-dim);
   font-size: 11px;
 }
+/* A thin line, filled up to its knob (--at, 0..1: where the value is). */
 .tb-opacity input[type='range'] {
   width: 72px;
-  accent-color: var(--accent);
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tb-opacity input[type='range']::-webkit-slider-runnable-track {
+  --fill: calc((100% - 10px) * var(--at, 1) + 5px);
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--border-strong) var(--fill));
+}
+.tb-opacity input[type='range']::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -3.5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-strong);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tb-opacity:hover input[type='range']::-webkit-slider-thumb,
+.tb-opacity input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .tb-opacity-value {
-  min-width: 30px;
+  min-width: 28px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 /* A narrow window: a shorter slider; at the narrowest, its percent is in its tooltip. */
@@ -199,11 +223,13 @@ body.popup-open .toolbar {
   color: #facc15;
 }
 
+/* Between two groups of buttons: a thin line with its room inside its own
+   width (App.vue fitToolbar measures it; a margin would not be counted). */
 .toolbar-sep {
-  width: 1px;
-  height: 18px;
-  background: var(--border-strong);
-  margin: 0 4px;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 16px;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat;
 }
 
 .toolbar .spacer {
@@ -7910,19 +7936,27 @@ pre.confirm-code {
   position: relative;
 }
 
+/* Unread: the count beside the bell, never over it. */
+.notif-wrap .tb-icon.counted {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 6px 0 7px;
+}
+
 .notif-badge {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 9.5px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  font-size: 10.5px;
   font-weight: 600;
-  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
   text-align: center;
 }
 

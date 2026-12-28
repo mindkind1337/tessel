@@ -15311,6 +15311,7 @@ onBeforeUnmount(() => {
 
         <UsageMenu :host-usage="liveShare.hostUsage()" :host-name="liveShare.state.guest.host || ''" @details="openSettingsAt('stats')" @accounts="(where) => openSettingsAt('accounts', where)" />
         <NotificationsMenu @focus-pane="focusPane" />
+        <span class="toolbar-sep"></span>
         <!-- The pin and, while pinned, the opacity slider and click-through:
              one group that never goes into the narrow window's menu (it
              shrinks instead), so they are always one click away. -->
@@ -15348,6 +15349,7 @@ onBeforeUnmount(() => {
                 max="100"
                 step="5"
                 :value="pinOpacityPercent"
+                :style="{ '--at': (pinOpacityPercent - 20) / 80 }"
                 :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
                 @input="setPinOpacity($event.target.value)"
               />
@@ -15375,6 +15377,7 @@ onBeforeUnmount(() => {
             </button>
           </template>
         </div>
+        <span class="toolbar-sep"></span>
         <!-- Live Share: a pill while you share or are in a session (its
              popover has the details), else the button that opens it. -->
         <LiveSharePill
@@ -15431,6 +15434,7 @@ onBeforeUnmount(() => {
             />
           </svg>
         </button>
+        <span class="toolbar-sep"></span>
         <div class="menu-group tb-secondary" @pointerdown.stop>
           <button
             class="tb-icon"
@@ -15617,6 +15621,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <span class="toolbar-sep"></span>
         <button
           class="tb-icon"
           :title="t('app.toolbar.settingsTitle', 'Settings (Ctrl+,)')"
