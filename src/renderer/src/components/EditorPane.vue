@@ -61,6 +61,7 @@ import DiffNoteDraft from './DiffNoteDraft.vue'
 import DiffNoteCard from './DiffNoteCard.vue'
 import { t } from '../i18n'
 import { isFloatingToggleKey } from '../floatingTerminal'
+import { glass, glassEditorColours } from '../windowGlass'
 
 const props = defineProps({
   node: { type: Object, required: true }
@@ -259,9 +260,11 @@ function applyTheme() {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
     rules: tm ? tm.rules(dark) : [],
-    colors: tm
-      ? tm.allColours(dark)
-      : {
+    // See-through window (windowGlass.js): its backgrounds fade, its text does not.
+    colors: glassEditorColours(
+      tm
+        ? tm.allColours(dark)
+        : {
           'editor.background': bg,
           'editor.foreground': fg,
           'editorGutter.background': bg,
@@ -274,6 +277,7 @@ function applyTheme() {
           'editorCursor.foreground': accent,
           'minimap.background': bg
         }
+    )
   })
   monaco.editor.setTheme('tessel')
   // The right-click menu is drawn outside the editor, where Monaco's theme
@@ -302,7 +306,8 @@ watch(
   }
 )
 watch(
-  () => settings.theme,
+  // The see-through window's opacity too: the editor's backgrounds fade with it.
+  () => [settings.theme, glass.alpha],
   () => nextTick(() => requestAnimationFrame(applyTheme))
 )
 watch(

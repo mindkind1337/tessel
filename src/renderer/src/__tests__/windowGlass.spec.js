@@ -2,7 +2,34 @@
 // to the pin slider's opacity, over whatever theme is on, and come back whole at
 // full opacity; text colours are never touched.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { glass, withAlpha, paintGlass, GLASS_VARS } from '../windowGlass'
+import { glass, withAlpha, paintGlass, GLASS_VARS, hexAlpha, glassEditorColours } from '../windowGlass'
+
+describe('the code editor in a see-through window', () => {
+  it("#RRGGBB at an opacity, as Monaco takes it; anything else as it is", () => {
+    expect(hexAlpha('#121314', 0.4)).toBe('#12131466')
+    expect(hexAlpha('#121314', 1)).toBe('#121314ff')
+    expect(hexAlpha('#fff', 0.4)).toBe('#fff')
+    expect(hexAlpha('rgba(1, 2, 3, 1)', 0.4)).toBe('rgba(1, 2, 3, 1)')
+  })
+
+  it('its backgrounds fade, its text and highlights keep their colours', () => {
+    const theme = { 'editor.background': '#121314', 'editorGutter.background': '#121314', 'editor.foreground': '#cccccc', 'editor.lineHighlightBackground': '#ffffff0b' }
+    glass.active = true
+    glass.alpha = 0.4
+    expect(glassEditorColours(theme)).toEqual({
+      'editor.background': '#12131466',
+      'editorGutter.background': '#12131466',
+      'editor.foreground': '#cccccc',
+      'editor.lineHighlightBackground': '#ffffff0b'
+    })
+    glass.alpha = 1
+    expect(glassEditorColours(theme)).toBe(theme)
+    glass.active = false
+    glass.alpha = 0.4
+    expect(glassEditorColours(theme)).toBe(theme)
+    glass.alpha = 1
+  })
+})
 
 describe('withAlpha', () => {
   it('hex, short hex and rgb colours at an opacity; nothing for what it cannot read', () => {
@@ -39,6 +66,8 @@ describe('paintGlass', () => {
     // Text colours are not faded; the theme's own values stay underneath.
     expect(css).not.toContain('--text')
     expect(root().style.getPropertyValue('--chrome')).toBe('#101216')
+    // The code editor's own bars (one colour of their own) fade too.
+    expect(css).toContain(':root.glass .ed-titlebar, :root.glass .ed-bar, :root.glass .ed-stack { background: rgba(18, 19, 20, 0.4) !important; }')
   })
 
   it('full opacity, or a window not made see-through: nothing faded', () => {

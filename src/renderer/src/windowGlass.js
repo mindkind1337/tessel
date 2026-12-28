@@ -29,6 +29,38 @@ export function withAlpha(color, alpha) {
   return m ? `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${alpha})` : null // i18n-ignore
 }
 
+// '#121314' -> '#12131466' at this opacity (the editor's colours: Monaco takes
+// #RRGGBBAA); the colour as it is for anything else.
+export function hexAlpha(color, alpha) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(color || '').trim())
+  if (!m) return color
+  const a = Math.round(Math.min(1, Math.max(0, Number(alpha))) * 255)
+  return `#${m[1]}${a.toString(16).padStart(2, '0')}` // i18n-ignore
+}
+
+// The code editor's backgrounds in its Monaco theme (EditorPane): faded with
+// the others; its text, line numbers and highlights keep their colours.
+const EDITOR_BACKGROUNDS = [
+  'editor.background',
+  'editorGutter.background',
+  'minimap.background',
+  'editorStickyScroll.background',
+  'editorStickyScrollGutter.background',
+  'breadcrumb.background',
+  'editorOverviewRuler.background'
+]
+export function glassEditorColours(colors) {
+  const a = glass.active ? Number(glass.alpha) : 1
+  if (!(a < 1)) return colors
+  const out = { ...colors }
+  for (const key of EDITOR_BACKGROUNDS) if (out[key]) out[key] = hexAlpha(out[key], a)
+  return out
+}
+
+// The code editor's own bars (style.css .ed-*): one solid colour, VS Code's.
+const EDITOR_BARS = '.ed-titlebar, .ed-bar, .ed-stack'
+const EDITOR_BAR_COLOR = '#121314'
+
 const STYLE_ID = 'tessel-glass'
 
 // Paints the backgrounds at glass.alpha over the current theme's colours; call
@@ -56,6 +88,7 @@ export function paintGlass(doc = document) {
     el.id = STYLE_ID
     doc.head.appendChild(el)
   }
-  el.textContent = `:root.glass { ${decls.join(' ')} }` // i18n-ignore
+  const bars = EDITOR_BARS.split(', ').map((s) => `:root.glass ${s}`).join(', ') // i18n-ignore
+  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, a)} !important; }` // i18n-ignore
   root.classList.add('glass')
 }

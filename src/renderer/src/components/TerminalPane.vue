@@ -16,6 +16,7 @@ import LiveSharePresence from './LiveSharePresence.vue'
 import { settings, fontStack } from '../settings'
 import { terminalTheme } from '../themes'
 import { glass, withAlpha } from '../windowGlass'
+import { patchWebglBackgrounds } from '../webglGlass'
 
 // Mouse-reporting modes (X10, normal, button, any-event, UTF-8, SGR, urxvt).
 const MOUSE_MODES = [9, 1000, 1002, 1003, 1005, 1006, 1015]
@@ -3468,6 +3469,8 @@ function applyRenderer() {
           }
         })
       term.loadAddon(gl)
+      // See-through window: what programs colour in it fades too (webglGlass.js).
+      if (glass.active) patchWebglBackgrounds(gl)
       webgl = gl
     } catch {
       /* no WebGL: keep the default renderer */
