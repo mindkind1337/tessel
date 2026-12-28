@@ -49,6 +49,7 @@ function load({ pinned = false } = {}) {
   // The system-wide keys: one held by another app is refused.
   const shortcuts = new Map()
   const wheel = { start: vi.fn(), stop: vi.fn() }
+  const watch = { isReady: false, start: vi.fn(), stop: vi.fn(), ready: () => watch.isReady }
   const globalShortcut = {
     refused: new Set(),
     register: vi.fn((accelerator, fn) => (globalShortcut.refused.has(accelerator) ? false : (shortcuts.set(accelerator, fn), true))),
@@ -63,6 +64,8 @@ function load({ pinned = false } = {}) {
     globalShortcut,
     // The Ctrl+wheel helper (wheelHook.js has its own spec).
     createWheelHook: () => wheel,
+    // The helper that sees a window over Tessel (pinWatch.js has its own spec).
+    createPinWatch: (deps) => ((watch.deps = deps), watch),
     spawn: vi.fn(),
     log: { warn: vi.fn(), info: vi.fn() },
     mainWindow,
@@ -78,7 +81,7 @@ function load({ pinned = false } = {}) {
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
-  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent, wheel, own }
+  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent, wheel, own, watch }
 }
 
 describe('pinning the window above the others', () => {
@@ -153,17 +156,19 @@ describe('pinning the window above the others', () => {
     expect(slice("mainWindow.on('closed', () => {", 'mainWindow = null')).toContain('setClickThroughKeys(false)')
   })
 
-  it("click-through keys: Ctrl+- / Ctrl++ / Esc are the system's while the mode is on, and tell the page; given back when it goes off", () => {
+  it("click-through keys: Ctrl+- / Ctrl++ / Ctrl+0 are the system's while the mode is on, and tell the page; given back when it goes off", () => {
     const { handlers, webContents, shortcuts, globalShortcut, sent, wheel } = load({ pinned: true })
     globalShortcut.refused.add('CommandOrControl+numadd')
     const taken = handlers['window:setClickThroughKeys']({ sender: webContents }, true)
     // Ctrl+wheel from any window comes with them.
     expect(wheel.start).toHaveBeenCalled()
     // One held by another app is left out, the others are taken.
-    expect(taken).toEqual(['CommandOrControl+-', 'CommandOrControl+numsub', 'CommandOrControl+=', 'CommandOrControl+Plus', 'Escape'])
+    expect(taken).toEqual(['CommandOrControl+-', 'CommandOrControl+numsub', 'CommandOrControl+=', 'CommandOrControl+Plus', 'CommandOrControl+0', 'CommandOrControl+num0'])
+    // Never Esc: the program in front, and Tessel's own search, need it.
+    expect(shortcuts.has('Escape')).toBe(false)
     shortcuts.get('CommandOrControl+-')()
     shortcuts.get('CommandOrControl+Plus')()
-    shortcuts.get('Escape')()
+    shortcuts.get('CommandOrControl+0')()
     expect(sent).toEqual([
       ['window:pinOpacityKey', 'less'],
       ['window:pinOpacityKey', 'more'],
@@ -171,7 +176,7 @@ describe('pinning the window above the others', () => {
     ])
     // Turned on again: nothing taken twice.
     handlers['window:setClickThroughKeys']({ sender: webContents }, true)
-    expect(shortcuts.size).toBe(5)
+    expect(shortcuts.size).toBe(6)
     // Off: every key given back.
     expect(handlers['window:setClickThroughKeys']({ sender: webContents }, false)).toEqual([])
     expect(shortcuts.size).toBe(0)
@@ -193,7 +198,7 @@ describe('pinning the window above the others', () => {
     // Another window in front: back on top (the level set again), never
     // activated, never moved or resized.
     tick()
-    expect(raised()).toBe(pinnedAt + 1)
+    expect(raised()).toBe(pinnedAt + 2)
     expect(mainWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
     expect(mainWindow.focus).not.toHaveBeenCalled()
     expect(mainWindow.moveTop).not.toHaveBeenCalled()
@@ -203,7 +208,7 @@ describe('pinning the window above the others', () => {
     mainWindow.focused = false
     mainWindow.isMinimized = () => true
     tick()
-    expect(raised()).toBe(pinnedAt + 1)
+    expect(raised()).toBe(pinnedAt + 2)
     mainWindow.isMinimized = () => false
     // Unpinned: the guard stops, and a tick left over does nothing.
     handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
@@ -211,6 +216,21 @@ describe('pinning the window above the others', () => {
     expect(timers.cleared).toBeGreaterThan(0)
     tick()
     expect(raised()).toBe(unpinnedAt)
+  })
+
+  it('with its helper, Tessel moves back on top only when a window lies over it: not over the screenshot tool or a menu', () => {
+    const { handlers, webContents, mainWindow, timers, watch } = load()
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, true)
+    expect(watch.start).toHaveBeenCalled()
+    watch.isReady = true
+    const raised = mainWindow.setAlwaysOnTop.mock.calls.length
+    timers.ticks[0]()
+    expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised)
+    watch.deps.onUnder()
+    // Off then on: the same level again changed nothing.
+    expect(mainWindow.setAlwaysOnTop.mock.calls.slice(raised)).toEqual([[false], [true, 'screen-saver']])
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
+    expect(watch.stop).toHaveBeenCalled()
   })
 
   it("a PDF's own window is pinned with Tessel, and Tessel is never put over the one in use", () => {
@@ -227,14 +247,14 @@ describe('pinning the window above the others', () => {
     expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised)
     own.focused = null
     timers.ticks[0]()
-    expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised + 1)
+    expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised + 2)
     handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
     expect(pdf.setAlwaysOnTop).toHaveBeenLastCalledWith(false)
   })
 
   it('losing the focus while pinned brings it back on top a moment later; closing the window stops the guard', () => {
     const create = slice('function createWindow() {', "mainWindow.on('closed', () => {")
-    expect(create).toContain("mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))")
+    expect(create).toContain("mainWindow.on('blur', () => setTimeout(pinGuardTick, 150))")
     expect(slice("mainWindow.on('closed', () => {", 'mainWindow = null')).toContain('guardPin(false)')
   })
 

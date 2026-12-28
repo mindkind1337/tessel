@@ -504,7 +504,7 @@
       "glassWindowHint": "L'opacité ne change que les fonds ; le texte des terminaux garde toute la sienne. Prend effet au prochain démarrage de Tessel.",
       "glassWindowRestart": "Redémarrez Tessel pour l'appliquer.",
       "keys": "Raccourcis pendant les clics à travers",
-      "keysHint": "Ctrl+-, Ctrl++, Échap et Ctrl+molette règlent l'opacité depuis n'importe quelle fenêtre. Désactivé, le jeu en dessous garde ces touches.",
+      "keysHint": "Ctrl+-, Ctrl++, Ctrl+0 et Ctrl+molette règlent l'opacité depuis n'importe quelle fenêtre. Désactivé, le jeu en dessous garde ces touches.",
       "buttons": "Boutons de la barre du haut",
       "buttonsDesc": "Masquez ceux que vous n'utilisez pas. Leurs raccourcis clavier marchent toujours.",
       "buttonsNote": "Nouveau terminal et Paramètres restent toujours.",

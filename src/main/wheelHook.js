@@ -5,6 +5,7 @@
 // underneath does not get it (a game would also change weapons). Started with
 // click-through, stopped with it; the helper quits by itself when Tessel's end
 // of its input closes, so a crashed Tessel never leaves it taking the wheel.
+import { createPsHelper } from './psHelper'
 
 // The helper: PowerShell with a low-level mouse hook in C#. "ready" once the
 // hook is set, then "more" / "less" per notch.
@@ -56,70 +57,15 @@ public static class TesselWheel {
 [TesselWheel]::Run()
 `
 
-// PowerShell's -EncodedCommand: the script as UTF-16LE in base64.
-export function encodedCommand(script = WHEEL_HOOK_SCRIPT) {
-  return Buffer.from(script, 'utf16le').toString('base64')
-}
-
-export function createWheelHook({ spawn, onStep, log = () => {}, platform = process.platform, systemRoot = process.env.SystemRoot || 'C:\\Windows' }) {
-  let child = null
-  function stop() {
-    if (!child) return
-    const c = child
-    child = null
-    try {
-      c.stdin.end()
-    } catch {
-      // already gone
+export function createWheelHook({ onStep, log = () => {}, ...rest }) {
+  return createPsHelper({
+    ...rest,
+    log,
+    name: 'wheel helper',
+    script: () => WHEEL_HOOK_SCRIPT,
+    onWord: (word) => {
+      if (word === 'more' || word === 'less') onStep(word)
+      else log('warn', `wheel helper: ${word}`) // i18n-ignore
     }
-    try {
-      c.kill()
-    } catch {
-      // already gone
-    }
-  }
-  // -> whether a helper runs now (Windows only).
-  function start() {
-    if (child) return true
-    if (platform !== 'win32') return false
-    const exe = `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
-    let c
-    try {
-      c = spawn(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedCommand()], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    } catch (err) {
-      log('warn', `wheel helper did not start: ${err && err.message}`) // i18n-ignore
-      return false
-    }
-    child = c
-    // Closing the input of a helper that just died: an 'error' nobody listens to
-    // would be an uncaught one in the main process.
-    if (c.stdin && c.stdin.on) c.stdin.on('error', () => {})
-    let rest = ''
-    c.stdout.setEncoding('utf8')
-    c.stdout.on('data', (text) => {
-      rest += text
-      const lines = rest.split(/\r?\n/)
-      rest = lines.pop()
-      for (const line of lines) {
-        const word = line.trim()
-        if (word === 'more' || word === 'less') onStep(word)
-        else if (word === 'ready') log('info', 'wheel helper: Ctrl+wheel is Tessel\'s while click-through is on') // i18n-ignore
-        else if (word) log('warn', `wheel helper: ${word}`) // i18n-ignore
-      }
-    })
-    // PowerShell's progress records (#< CLIXML) are no news.
-    if (c.stderr) c.stderr.on('data', (text) => {
-      const said = String(text).trim()
-      if (said && !/CLIXML|^<Objs/.test(said)) log('warn', `wheel helper: ${said.slice(0, 300)}`) // i18n-ignore
-    })
-    c.on('error', (err) => {
-      log('warn', `wheel helper: ${err && err.message}`) // i18n-ignore
-      if (child === c) child = null
-    })
-    c.on('exit', () => {
-      if (child === c) child = null
-    })
-    return true
-  }
-  return { start, stop, running: () => !!child }
+  })
 }

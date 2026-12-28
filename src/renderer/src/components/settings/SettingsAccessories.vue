@@ -116,7 +116,7 @@ function toggleButton(id) {
         <label class="set-row">
           <div class="set-label">
             {{ t('settings.accessories.keys', 'Shortcuts while clicks pass through') }}
-            <span class="set-hint">{{ t('settings.accessories.keysHint', 'Ctrl+-, Ctrl++, Esc and Ctrl+wheel set the opacity from any window. Off, the game underneath keeps these keys.') }}</span>
+            <span class="set-hint">{{ t('settings.accessories.keysHint', 'Ctrl+-, Ctrl++, Ctrl+0 and Ctrl+wheel set the opacity from any window. Off, the game underneath keeps these keys.') }}</span>
           </div>
           <input v-model="settings.clickThroughKeys" type="checkbox" class="set-switch" data-setting="clickThroughKeys" />
         </label>

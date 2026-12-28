@@ -42,7 +42,7 @@ import UpdateCard from './components/UpdateCard.vue'
 import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
 import { glass, paintGlass, applyGlassAlpha } from './windowGlass'
-import { passesClicks } from './clickThrough'
+import { createClickThrough } from './clickThrough'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
 import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels, rereadHostModelsSoon } from './agentModels'
@@ -3417,7 +3417,9 @@ function checkPopups() {
     const r = el.getBoundingClientRect()
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
   })
+  if (document.body.classList.contains('popup-open') === open) return
   document.body.classList.toggle('popup-open', open)
+  clicks.refresh()
 }
 const popupObserver = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
   if (!popupFrame) popupFrame = requestAnimationFrame(checkPopups)
@@ -4354,7 +4356,7 @@ function setPinOpacity(percent) {
   if (Number.isFinite(n)) settings.pinOpacity = Math.min(100, Math.max(20, Math.round(n))) / 100
 }
 // A step of the pinned window's opacity, from click-through's keys (Ctrl+-,
-// Ctrl++, Esc: back to opaque) or Ctrl+wheel: 'less' | 'more' | 'reset'.
+// Ctrl++, Ctrl+0: back to opaque) or Ctrl+wheel: 'less' | 'more' | 'reset'.
 const PIN_OPACITY_STEP = 10
 function stepPinOpacity(step) {
   if (!settings.alwaysOnTop) return
@@ -4461,15 +4463,18 @@ watch(
 // every start takes its clicks): clicks go to the window underneath, except on
 // the top bar and its menus (clickThrough.js), judged as the pointer moves.
 const clickThrough = ref(false)
-let clicksPass = false
-function letClicksPass(pass) {
-  if (pass === clicksPass) return
-  clicksPass = pass
-  if (window.shellApi.setClickThrough) window.shellApi.setClickThrough(pass)
+const clicks = createClickThrough({
+  setPass: (pass) => {
+    if (window.shellApi.setClickThrough) window.shellApi.setClickThrough(pass)
+  },
+  open: clickThroughBusy
+})
+// A menu or a dialog is open (the search, the settings): Tessel takes every
+// click then, so one beside it closes it as usual.
+function clickThroughBusy() {
+  return !!openMenu.value || dialogOpen() || document.body.classList.contains('popup-open') || !!document.querySelector('[aria-modal="true"]')
 }
-function clickThroughMove(e) {
-  letClicksPass(passesClicks({ on: clickThrough.value, target: e.target, menuOpen: !!openMenu.value }))
-}
+onMounted(() => watch(() => !!openMenu.value || dialogOpen(), () => clicks.refresh(), { flush: 'post' }))
 function toggleClickThrough() {
   clickThrough.value = !clickThrough.value
 }
@@ -4485,13 +4490,9 @@ watch(
   }
 )
 watch(clickThrough, (on) => {
-  // Its keys (Ctrl+-, Ctrl++, Esc) work from the window underneath too.
+  // Its keys (Ctrl+-, Ctrl++, Ctrl+0) work from the window underneath too.
   clickThroughKeys()
-  if (on) document.addEventListener('mousemove', clickThroughMove, true)
-  else {
-    document.removeEventListener('mousemove', clickThroughMove, true)
-    letClicksPass(false)
-  }
+  clicks.set(on)
 })
 // Unpinned: Tessel takes its clicks again.
 watch(
@@ -4501,8 +4502,7 @@ watch(
   }
 )
 onBeforeUnmount(() => {
-  document.removeEventListener('mousemove', clickThroughMove, true)
-  letClicksPass(false)
+  clicks.set(false)
   if (window.shellApi.setClickThroughKeys) window.shellApi.setClickThroughKeys(false)
 })
 
@@ -15509,7 +15509,7 @@ onBeforeUnmount(() => {
               class="tb-icon"
               :class="{ on: clickThrough }"
               data-test="click-through"
-              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Ctrl+- / Ctrl++ or Ctrl+wheel: less / more visible, Esc: opaque, even from that window. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable; Ctrl+- / Ctrl++ / Esc then set the opacity from any window)')"
+              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Ctrl+- / Ctrl++ or Ctrl+wheel: less / more visible, Ctrl+0: opaque, even from that window. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable; Ctrl+- / Ctrl++ / Ctrl+0 then set the opacity from any window)')"
               :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
               :aria-pressed="clickThrough"
               @click="toggleClickThrough"

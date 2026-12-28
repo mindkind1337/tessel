@@ -142,7 +142,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   glassWindow: false,
   // How much one step changes that opacity (Ctrl+wheel, click-through's keys), in %.
   pinOpacityStep: 10,
-  // While clicks pass through Tessel, Ctrl+-, Ctrl++, Esc and Ctrl+wheel set its
+  // While clicks pass through Tessel, Ctrl+-, Ctrl++, Ctrl+0 and Ctrl+wheel set its
   // opacity from any window; off, that window (a game) keeps them.
   clickThroughKeys: true,
   // The top bar's buttons that are hidden (TOOLBAR_ITEMS, Settings > Accessories).

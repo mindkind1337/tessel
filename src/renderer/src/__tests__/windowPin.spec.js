@@ -8,7 +8,7 @@ import vm from 'vm'
 import { join } from 'path'
 import { reactive, ref, watch, computed, nextTick } from 'vue'
 import { settings, loadSettings } from '../settings'
-import { passesClicks } from '../clickThrough'
+import { createClickThrough } from '../clickThrough'
 
 const source = fs.readFileSync(join(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 function slice(from, to) {
@@ -38,6 +38,7 @@ describe("the toolbar's pin", () => {
     const listeners = {}
     const mounted = []
     const openMenu = ref(null)
+    const dialog = ref(false)
     const ctx = {
       settings: state,
       watch,
@@ -45,7 +46,8 @@ describe("the toolbar's pin", () => {
       ref,
       onBeforeUnmount: () => {},
       onMounted: (fn) => mounted.push(fn),
-      passesClicks,
+      createClickThrough: (deps) => createClickThrough({ ...deps, win: window }),
+      dialogOpen: () => dialog.value,
       openMenu,
       document,
       glass,
@@ -62,7 +64,7 @@ describe("the toolbar's pin", () => {
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
     for (const fn of mounted) fn()
-    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, keys, listeners, openMenu, glass, paintGlass, applyGlassAlpha }
+    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, keys, listeners, openMenu, dialog, glass, paintGlass, applyGlassAlpha }
   }
 
   it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
@@ -205,7 +207,8 @@ describe("the toolbar's pin", () => {
     setClickThrough.mockClear()
     move('toggle')
     expect(setClickThrough).not.toHaveBeenCalled()
-    // A toolbar menu open: everything stays clickable.
+    // A toolbar menu open and in use: everything stays clickable.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     openMenu.value = 'more'
     move('term')
     expect(setClickThrough).not.toHaveBeenCalled()
@@ -223,7 +226,7 @@ describe("the toolbar's pin", () => {
     expect(setClickThrough).not.toHaveBeenCalled()
   })
 
-  it('click-through turns its keys on and off with it (Ctrl+-, Ctrl++, Esc work from the window underneath)', async () => {
+  it('click-through turns its keys on and off with it (Ctrl+-, Ctrl++, Ctrl+0 work from the window underneath)', async () => {
     const state = reactive({ alwaysOnTop: true, pinOpacity: 1, theme: 'classic', glassWindow: false })
     const { ctx, setClickThroughKeys } = load(state)
     ctx.toggleClickThrough()
@@ -241,7 +244,7 @@ describe("the toolbar's pin", () => {
     expect(setClickThroughKeys).toHaveBeenLastCalledWith(false)
   })
 
-  it('those keys step the opacity by 10%: less, more, Esc back to opaque; never under 20%; unpinned, nothing', () => {
+  it('those keys step the opacity by 10%: less, more, Ctrl+0 back to opaque; never under 20%; unpinned, nothing', () => {
     const state = reactive({ alwaysOnTop: true, pinOpacity: 0.5, theme: 'classic', glassWindow: false })
     const { keys } = load(state)
     keys.send('less')

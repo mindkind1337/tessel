@@ -2,6 +2,7 @@ import { createFileDownload } from './fileDownload'
 import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
 import { createWheelHook } from './wheelHook'
+import { createPinWatch } from './pinWatch'
 import { app, BrowserWindow, Menu, ipcMain, globalShortcut, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
@@ -6262,8 +6263,8 @@ function createWindow() {
     cliBridge.windowGone()
   })
   // Pinned and Alt+Tab'd away: back on top once the other window has come in
-  // front (pinBackOnTop; the guard's interval does the rest).
-  mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))
+  // front (pinGuardTick; the guard does the rest).
+  mainWindow.on('blur', () => setTimeout(pinGuardTick, 150))
   mainWindow.on('closed', () => {
     guardPin(false)
     setClickThroughKeys(false)
@@ -6386,20 +6387,34 @@ function cliFocusWindow() {
 }
 // The pin, against windows that push it down: Alt+Tab to a game that makes
 // itself topmost (full screen or borderless), another window put on top.
-// While pinned, Tessel takes its place on top again right after losing the
-// focus and then every PIN_GUARD_MS, without taking the focus (setAlwaysOnTop
-// does not activate), so the window in front keeps the keyboard.
+// While pinned, Tessel takes its place on top again when such a window covers
+// it (pinWatch.js), without taking the focus (setAlwaysOnTop does not
+// activate), so the window in front keeps the keyboard. Not over anything
+// else: the screenshot tool, another program's menu. Where that helper does
+// not run, right after losing the focus and then every PIN_GUARD_MS.
 const PIN_LEVEL = 'screen-saver'
 const PIN_GUARD_MS = 1500
 let pinGuard = null
-// Setting the level again puts the window at the top of the windows kept on
-// top, without moving, resizing or activating it (not moveTop: on Windows it
-// passes the window's position and size again, in DIPs).
+const pinWatch = createPinWatch({
+  spawn,
+  windowId: () => {
+    const handle = mainWindow.getNativeWindowHandle()
+    return handle.length >= 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE())
+  },
+  onUnder: () => pinBackOnTop(),
+  log: (level, text) => (level === 'warn' ? log.warn('window', text) : log.info('window', text))
+})
+function pinGuardTick() {
+  return pinWatch.ready() ? false : pinBackOnTop()
+}
+// Off then on: at the same level again, Windows left it under another window
+// kept on top (tried; moveTop too). It is not moved, resized or activated.
 function pinBackOnTop() {
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return false
   if (mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFocused()) return false
   // One of Tessel's own windows is used (a PDF): never put over it.
   if (BrowserWindow.getFocusedWindow()) return false
+  mainWindow.setAlwaysOnTop(false)
   mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
   return true
 }
@@ -6411,8 +6426,12 @@ function pinWith(win) {
 function guardPin(on) {
   if (pinGuard) clearInterval(pinGuard)
   pinGuard = null
-  if (!on) return
-  pinGuard = setInterval(pinBackOnTop, PIN_GUARD_MS)
+  if (!on) {
+    pinWatch.stop()
+    return
+  }
+  pinWatch.start()
+  pinGuard = setInterval(pinGuardTick, PIN_GUARD_MS)
   if (pinGuard.unref) pinGuard.unref()
 }
 // The toolbar's pin (Settings: alwaysOnTop): Tessel's window stays above every
@@ -6460,12 +6479,13 @@ ipcMain.handle('window:setClickThrough', (event, on) => {
 // Clicks through Tessel, its keys: the window underneath has the keyboard (a
 // game), so they are the system's while the mode is on (the renderer turns
 // them on and off with it): Ctrl+- less visible, Ctrl++ (Ctrl+=, numpad +)
-// more visible, Esc back to opaque. The window underneath does not get them
+// more visible, Ctrl+0 back to opaque (not Esc: every program needs it, and
+// Tessel's own search could not be closed). The window underneath does not get them
 // meanwhile. -> the accelerators taken (one held by another app is left out).
 const CLICK_THROUGH_KEYS = {
   less: ['CommandOrControl+-', 'CommandOrControl+numsub'],
   more: ['CommandOrControl+=', 'CommandOrControl+Plus', 'CommandOrControl+numadd'],
-  reset: ['Escape']
+  reset: ['CommandOrControl+0', 'CommandOrControl+num0']
 }
 let clickThroughKeys = []
 // And Ctrl+wheel from any window (wheelHook.js), up more visible, down less.

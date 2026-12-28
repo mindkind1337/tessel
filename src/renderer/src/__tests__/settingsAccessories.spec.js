@@ -108,7 +108,7 @@ describe('the top bar follows them', () => {
   it("click-through's keys: only while it is on, and never with the setting off", async () => {
     const setClickThroughKeys = vi.fn()
     const state = reactive({ alwaysOnTop: true, clickThroughKeys: false })
-    const ctx = { settings: state, ref, watch, computed, document, openMenu: ref(null), passesClicks: () => false, onBeforeUnmount: () => {}, window: { shellApi: { setClickThroughKeys } } }
+    const ctx = { settings: state, ref, watch, computed, document, openMenu: ref(null), createClickThrough: () => ({ set() {}, refresh() {} }), dialogOpen: () => false, onMounted: () => {}, onBeforeUnmount: () => {}, window: { shellApi: { setClickThroughKeys } } }
     vm.createContext(ctx)
     vm.runInContext(slice('const clickThrough = ref(false)', 'function applyGrid('), ctx)
     ctx.toggleClickThrough()

@@ -130,6 +130,13 @@ body.popup-open .toolbar {
   -webkit-app-region: no-drag;
 }
 
+/* Clicks pass through Tessel (clickThrough.js): nothing under the bar lights up. */
+.click-through-sheet {
+  position: fixed;
+  inset: 40px 0 0;
+  z-index: 2147483647;
+  -webkit-app-region: no-drag;
+}
 /* The pin group (App.vue): the pin and, while pinned, its opacity slider and
    click-through. It never goes into the narrow window's menu: it shrinks
    instead. Dragging the slider must not drag the window. */

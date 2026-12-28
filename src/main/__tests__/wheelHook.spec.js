@@ -2,7 +2,9 @@
 // and that it never stays behind.
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { createWheelHook, encodedCommand, WHEEL_HOOK_SCRIPT } from '../wheelHook'
+import { createWheelHook, WHEEL_HOOK_SCRIPT } from '../wheelHook'
+import { encodedCommand } from '../psHelper'
+import { createPinWatch, pinWatchScript } from '../pinWatch'
 
 function fakeSpawn() {
   const children = []
@@ -49,7 +51,7 @@ describe('the Ctrl+wheel helper', () => {
     out.emit('data', 'ready\r\nmo')
     out.emit('data', 're\r\nless\r\n')
     expect(onStep.mock.calls).toEqual([['more'], ['less']])
-    expect(log).toHaveBeenCalledWith('info', expect.stringContaining('Ctrl+wheel'))
+    expect(log).toHaveBeenCalledWith('info', 'wheel helper: ready')
     out.emit('data', 'failed 5\r\n')
     expect(log).toHaveBeenLastCalledWith('warn', 'wheel helper: failed 5')
     // PowerShell's progress records are not news; a real error is.
@@ -98,5 +100,27 @@ describe('the Ctrl+wheel helper', () => {
     expect(WHEEL_HOOK_SCRIPT).toContain('return new IntPtr(1);')
     expect(WHEEL_HOOK_SCRIPT).toContain('while (Console.In.ReadLine() != null) { } Environment.Exit(0);')
     expect(encodedCommand('ab')).toBe(Buffer.from('ab', 'utf16le').toString('base64'))
+  })
+})
+
+describe("the pin's helper", () => {
+  it("watches Tessel's window, tells when one lies over it, and is asked for nothing else", () => {
+    const { spawn, children } = fakeSpawn()
+    const onUnder = vi.fn()
+    const pin = createPinWatch({ spawn, windowId: () => '1312528', onUnder, platform: 'win32' })
+    expect(pin.ready()).toBe(false)
+    pin.start()
+    expect(Buffer.from(children[0].args[5], 'base64').toString('utf16le')).toContain('[TesselPin]::Run([IntPtr]::new(1312528), @(')
+    children[0].stdout.emit('data', 'ready\r\nunder\r\nother\r\n')
+    expect(pin.ready()).toBe(true)
+    expect(onUnder).toHaveBeenCalledTimes(1)
+    pin.stop()
+    expect(pin.ready()).toBe(false)
+    children[0].stdout.emit('data', 'under\r\n')
+    expect(onUnder).toHaveBeenCalledTimes(1)
+  })
+  it('only a number goes into its script; the screenshot tool may stay over Tessel', () => {
+    expect(() => pinWatchScript('1); calc')).toThrow()
+    expect(pinWatchScript('5')).toContain("'SnippingTool'")
   })
 })
