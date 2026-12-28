@@ -214,9 +214,25 @@ export function createDevUpdate({ root, packaged = false, send = () => {}, git =
     return edits
   }
 
+  // The new builds said to be waiting were brought in another way (git, an
+  // agent): the badge said so until the next check, half an hour later. Looked
+  // at again on disk only, no network.
+  async function lookAgain() {
+    if (busy || status.state !== 'available') return
+    try {
+      const seen = status
+      const next = describe(await look())
+      // A check or an update meanwhile has said better.
+      if (!busy && status === seen && (next.state !== 'available' || next.behind !== seen.behind)) set(next)
+    } catch {
+      /* the next check says it */
+    }
+  }
+
   async function restartNeeded() {
     if (packaged) return { needed: false, count: 0, files: [] }
     if (restartCache && now() - restartCache.at < RESTART_CACHE_MS) return restartCache.value
+    await lookAgain()
     const head = await startHead
     let value = { needed: false, count: 0, files: [] }
     const [before, edits] = head ? [await startEdits, await mainEdits(head)] : []

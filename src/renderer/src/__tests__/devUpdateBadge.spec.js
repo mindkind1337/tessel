@@ -19,6 +19,11 @@ describe('devUpdateBadgeShown', () => {
     expect(devUpdateBadgeShown({ state: 'updated' })).toBe(true)
   })
 
+  it('one button is enough: hidden after an update while "restart" is shown, not for new builds', () => {
+    expect(devUpdateBadgeShown({ state: 'updated', mainChanged: true }, true)).toBe(false)
+    expect(devUpdateBadgeShown({ state: 'available', behind: 1 }, true)).toBe(true)
+  })
+
   it('hides for every other state', () => {
     for (const state of ['none', 'disabled', 'error']) expect(devUpdateBadgeShown({ state })).toBe(false)
     expect(devUpdateBadgeShown(null)).toBe(false)

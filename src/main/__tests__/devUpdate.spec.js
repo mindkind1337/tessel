@@ -54,6 +54,20 @@ describe('knowing there is something new', () => {
     expect(s.commits[0].subject).not.toMatch(/\u001b/)
     expect(sent.at(-1)).toEqual(['devUpdate:status', s])
   })
+  it('new builds brought in with git meanwhile are no longer announced, without waiting for the next check', async () => {
+    commit(other, 'b.txt', '2', 'Add b')
+    git(other, 'push', '-q', 'origin', 'main')
+    let at = 1000
+    const { du, sent } = make({ now: () => at })
+    await du.check()
+    await du.restartNeeded()
+    expect(du.status.state).toBe('available') // still waiting
+    git(mine, 'merge', '-q', '--ff-only', 'origin/main')
+    at += 60000
+    await du.restartNeeded()
+    expect(du.status.state).toBe('none')
+    expect(sent.at(-1)[1].state).toBe('none')
+  })
   it('says when the main process or the packages change', async () => {
     fs.mkdirSync(path.join(other, 'src/main'), { recursive: true })
     commit(other, 'src/main/x.js', 'x', 'main')

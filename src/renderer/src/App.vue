@@ -4008,7 +4008,7 @@ async function readDevRestart() {
   }
 }
 const devUpdateShown = computed(() => isDev && (devUpdate.value.state === 'available' || devUpdate.value.state === 'updated'))
-const devUpdateBadge = computed(() => isDev && devUpdateBadgeShown(devUpdate.value))
+const devUpdateBadge = computed(() => isDev && devUpdateBadgeShown(devUpdate.value, devRestart.value.needed))
 // "Restart now": editor files are asked about first, everything is written, then
 // the main process starts the next Tessel and leaves (terminals keep running).
 // Settings > General > Backup: what is on disk is what is exported, so the window
