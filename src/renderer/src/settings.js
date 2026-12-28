@@ -157,8 +157,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   voiceTipChosen: false,
   // The key that turns the active pane's mic on or off (micKey.js; '' = none).
   micKey: 'Ctrl+Shift+M',
-  // It works too while another program is in front (micShortcut.js).
-  micKeyEverywhere: true,
+  // It works too while another program is in front (micShortcut.js), which then
+  // no longer gets that key: only when asked (Discord mutes with Ctrl+Shift+M).
+  micKeyEverywhere: false,
   // [{ id, name, command, accent }] agents you add yourself (Tools dialog).
   customAgents: [],
   // [{ id, name, text, enter }] text you send to the active pane from the

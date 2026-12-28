@@ -679,9 +679,9 @@ like VS Code Live Share:
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - **The mic's key** (Settings > Voice typing, `Ctrl+Shift+M` unless you choose
-  another or none): turns the active pane's mic on or off, also from another
-  program or a game, which then no longer gets that key; two short notes say
-  whether the mic opened or closed. In an agent's pane the mic can listen all
+  another or none): turns the active pane's mic on or off. Turn on *Everywhere,
+  games included* to use it from another program or a game too, which then no
+  longer gets that key; two short notes say whether the mic opened or closed. In an agent's pane the mic can listen all
   the time and send what you say when you pause, if a listening program of
   yours answers at `127.0.0.1:48100` (Tessel does not come with one); without
   it the mic starts Windows voice typing, as before.

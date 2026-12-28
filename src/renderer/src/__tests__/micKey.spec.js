@@ -21,6 +21,7 @@ const source = (f) => readFileSync(join(__dirname, '..', f), 'utf8')
 window.shellApi = {}
 afterEach(() => {
   settings.micKey = DEFAULT_SETTINGS.micKey
+  settings.micKeyEverywhere = DEFAULT_SETTINGS.micKeyEverywhere
   document.body.innerHTML = ''
 })
 
@@ -114,8 +115,11 @@ describe('choosing it (Settings > Voice typing)', () => {
     window.removeEventListener('keydown', count)
     w.unmount()
   })
-  it('everywhere: on by default, says when Windows refused the key or a restart is needed; choosing keeps it quiet', async () => {
+  it('everywhere: off until asked, says when Windows refused the key or a restart is needed; choosing keeps it quiet', async () => {
+    expect(DEFAULT_SETTINGS.micKeyEverywhere).toBe(false)
     let w = open()
+    expect(w.text()).not.toContain('Restart Tessel once')
+    await w.find('[data-test="mic-key-everywhere"]').setValue(true)
     expect(settings.micKeyEverywhere).toBe(true)
     expect(w.text()).toContain('Restart Tessel once')
     w.unmount()
