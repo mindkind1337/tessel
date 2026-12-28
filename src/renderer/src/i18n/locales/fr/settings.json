@@ -450,7 +450,18 @@
     "voice": {
       "language": "Langue",
       "languageHint": "La dictée Windows écoute dans une seule langue. Le bouton du micro passe d'abord à celle-ci. Ajoutez des langues dans Paramètres Windows, Heure et langue.",
-      "currentKeyboard": "Langue actuelle du clavier"
+      "currentKeyboard": "Langue actuelle du clavier",
+      "micKey": "Touche du micro",
+      "micKeyHint": "Active ou désactive le micro du panneau actif. Cliquez, puis appuyez sur la touche voulue. Échap annule, Retour arrière enlève la touche.",
+      "micKeyPress": "Appuyez sur une touche…",
+      "micKeyNone": "Aucune",
+      "micKeyEverywhere": "Partout, même dans un jeu",
+      "micKeyEverywhereHint": "La touche fonctionne aussi quand une autre fenêtre est devant, et cette fenêtre ne la reçoit plus. Deux notes brèves disent si le micro s'est ouvert ou fermé.",
+      "micKeyRestart": "Redémarrez Tessel une fois pour l'activer.",
+      "micKeyRefused": "Windows garde cette touche pour un autre programme : elle ne fonctionne que dans Tessel. Choisissez-en une autre ci-dessus.",
+      "micKeyDefault": "Par défaut",
+      "micKeyTaken": "{{key}} sert déjà à autre chose. Appuyez sur une autre touche.",
+      "micKeyTyping": "{{key}} sert à écrire. Ajoutez Ctrl+Maj ou Alt, ou appuyez sur une touche de fonction comme F8."
     },
     "general": {
       "restore": "Rouvrir mes espaces de travail au démarrage",

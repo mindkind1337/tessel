@@ -1,10 +1,11 @@
 import { createFileDownload } from './fileDownload'
 import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
-import { app, BrowserWindow, Menu, ipcMain, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
+import { app, BrowserWindow, Menu, ipcMain, globalShortcut, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
 import os from 'os'
+import { createMicShortcut } from './micShortcut'
 import fs from 'fs'
 import { spawn } from 'child_process'
 import { readDefaultPolicy, relaxShell } from './psPolicy'
@@ -2097,6 +2098,16 @@ ipcMain.handle('app:inputLanguages', () => {
     )
   })
 })
+
+// The mic's key, in every program (micShortcut.js): the window turns the mic
+// on or off, as when the key is pressed in it.
+const micShortcut = createMicShortcut({
+  globalShortcut,
+  pressed: () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mic:pressed')
+  }
+})
+ipcMain.handle('mic:key', (event, chord) => fromMainWindow(event) && micShortcut.set(chord))
 
 // Voice typing: optionally switch this window's input language (Windows
 // dictation listens in the active input language; it does not auto-detect),

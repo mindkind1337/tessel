@@ -272,6 +272,14 @@ const api = {
   deleteSession: (query) => ipcRenderer.invoke('sessions:delete', query),
   prepareAgyContinue: (query) => ipcRenderer.invoke('sessions:agyContinue', query),
   voiceTyping: (opts) => ipcRenderer.invoke('app:voiceTyping', opts),
+  // The mic's key while another program is in front ('' = not there) ->
+  // whether Windows gave it. onMicKey: it was pressed, there or here.
+  setMicKey: (chord) => ipcRenderer.invoke('mic:key', chord),
+  onMicKey: (cb) => {
+    const handler = () => cb()
+    ipcRenderer.on('mic:pressed', handler)
+    return () => ipcRenderer.removeListener('mic:pressed', handler)
+  },
   inputLanguages: () => ipcRenderer.invoke('app:inputLanguages'),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   // Links the window would open in a new window: handed to its link router

@@ -10,6 +10,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { exitOf, getBuffer } from '../ptyStore'
 import { isFloatingToggleKey } from '../floatingTerminal'
+import { isMicKey, micKeyText } from '../micKey'
 import BrandIcon from './BrandIcon.vue'
 import LiveShareReaders from './LiveShareReaders.vue'
 import LiveSharePresence from './LiveSharePresence.vue'
@@ -2324,7 +2325,7 @@ function onDrop(e) {
 // shell (Alt+Arrow would otherwise type escape sequences, for example).
 function isAppShortcut(e) {
   const k = e.key
-  if (isFloatingToggleKey(e)) return true
+  if (isFloatingToggleKey(e) || isMicKey(e, settings.micKey)) return true
   if (e.ctrlKey && e.shiftKey && !e.altKey) {
     return ['e', 'o', 'w', 'b', 'k', 'n', 'f', 'r', 'p', 'x', 'g'].includes(k.toLowerCase())
   }
@@ -2905,6 +2906,14 @@ function jumpToBottom() {
   termFocus()
 }
 
+// The mic while it listens for this pane (live talk): off, starting, listening, hearing.
+const liveState = computed(() => (ctx.liveTalk && ctx.liveTalk.paneId === props.node.id ? ctx.liveTalk.state : 'off'))
+const liveTitle = computed(() => {
+  if (liveState.value === 'starting') return t('pane.voice.liveStarting', 'Getting ready to listen…')
+  if (liveState.value === 'hearing') return t('pane.voice.liveHearing', 'You are speaking…')
+  if (liveState.value === 'listening') return t('pane.voice.liveOn', 'Listening: just speak, it is sent when you pause. Click to stop.')
+  return t('pane.voice.hint', 'Speak instead of typing ({{language}}). Windows voice typing, Win+H. Language: … menu', { language: ctx.voiceName.value })
+})
 // Pane menu > Speak in: pick the voice typing language and start dictation.
 function menuPickVoice(tip) {
   closeCtxMenu()
@@ -4613,10 +4622,12 @@ const paneMenuBindings = computed(() => ({
         <!-- voice typing (its language: in the … menu) -->
         <button
           class="pane-nav-btn mic-btn"
+          :class="liveState !== 'off' && ['on', `live-${liveState}`]"
           data-test="pane-voice"
-          :title="t('pane.voice.hint', 'Speak instead of typing ({{language}}). Windows voice typing, Win+H. Language: … menu', { language: ctx.voiceName.value })"
-          :aria-label="t('pane.voice.label', 'Voice typing ({{language}})', { language: ctx.voiceName.value })"
-          @click="ctx.voiceTyping(node.id)"
+          :title="settings.micKey ? `${liveTitle} (${micKeyText(settings.micKey)})` : liveTitle"
+          :aria-label="liveState !== 'off' ? liveTitle : t('pane.voice.label', 'Voice typing ({{language}})', { language: ctx.voiceName.value })"
+          :aria-pressed="liveState !== 'off'"
+          @click="ctx.toggleLiveTalk ? ctx.toggleLiveTalk(node.id) : ctx.voiceTyping(node.id)"
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <rect x="5.5" y="1.8" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.4" />

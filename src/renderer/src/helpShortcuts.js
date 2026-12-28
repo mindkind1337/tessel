@@ -2,6 +2,7 @@
 // group, in the interface's language, how each key is named there, and the
 // search over them.
 import { t } from './i18n'
+import { settings } from './settings'
 
 // Each row: its keys ('Ctrl+Shift+T'; alternatives split by ' / ') and what
 // they do. Panes and Terminal first, then Workspaces, Editor and App: two
@@ -67,6 +68,7 @@ export function shortcutGroups() {
         ['Ctrl+Shift+X', t('app.help.fileExplorer', 'File explorer')],
         ['Ctrl+Shift+G', t('app.help.sourceControl', 'Source Control (the git changes)')],
         ['Ctrl+,', t('app.help.settings', 'Settings')],
+        ...(settings.micKey ? [[settings.micKey, t('app.help.liveMic', "The active pane's mic: on or off")]] : []),
         ['Win+H', t('app.help.voice', 'Voice typing (Windows)')],
         ['F1', t('app.help.thisHelp', 'This help')]
       ]

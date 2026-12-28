@@ -78,6 +78,8 @@ import LiveShareDialog from './components/LiveShareDialog.vue'
 import LiveShareAsk from './components/LiveShareAsk.vue'
 import HelpDialog from './components/HelpDialog.vue'
 import { createLiveShareWindow, rightsText } from './liveShareWindow'
+import { createLiveTalk } from './liveTalk'
+import { isMicKey, micKeyChoosing, micKeyRefused, playMicSound } from './micKey'
 import LiveSharePill from './components/LiveSharePill.vue'
 import { guestsIn, typingGuestsIn, guestWhoWroteLast, personName, viaName, inviteName, joinedGuests, waitingGuests } from './liveShareAccess'
 import { toastText as cookieImportToast } from './browser/cookieImportText'
@@ -244,6 +246,20 @@ async function loadVoiceLanguages() {
 const voiceLabel = computed(() => {
   const l = voiceLanguages.value.find((x) => x.tip === settings.voiceTip)
   return l ? l.tag.slice(0, 2).toUpperCase() : ''
+})
+// Live talk (the pane's mic, liveTalk.js): made here, before the panes' context is.
+const liveTalk = createLiveTalk({
+  // Said, not typed: it does not wait for a line left in the input box, nor
+  // for keys pressed before you spoke (deliverToAgent waits for both).
+  deliver: (paneId, text) => {
+    if (Date.now() - (lastUserKey[paneId] || 0) > 1000) {
+      lastUserKey[paneId] = 0
+      setDraft(paneId, false)
+    }
+    deliverToAgent(paneId, text, { source: 'you' })
+  },
+  exists: (paneId) => !!findLeaf(paneId),
+  failed: () => showToast(t('app.voice.liveStopped', 'Live listening stopped. Click the microphone to start it again.'), { kind: 'error' })
 })
 const voiceName = computed(() => {
   const l = voiceLanguages.value.find((x) => x.tip === settings.voiceTip)
@@ -4184,6 +4200,8 @@ provide('panelCtx', {
   highlightId,
   voiceTyping,
   voiceTypingIn,
+  liveTalk: liveTalk.live,
+  toggleLiveTalk,
   voiceLanguages,
   voiceLabel,
   voiceName,
@@ -5010,6 +5028,55 @@ function openTools() {
   closeMenus()
   openSettingsAt('devtools')
 }
+
+// The pane's mic: live talk with its agent (liveTalk.js), else Windows voice typing.
+// The window reloaded while the mic was on: it goes on listening.
+onMounted(() => setTimeout(() => liveTalk.resume(), 3000))
+onBeforeUnmount(() => liveTalk.leave())
+async function toggleLiveTalk(paneId) {
+  const leaf = findLeaf(paneId)
+  if (leaf && isAgentLeaf(leaf) && (await liveTalk.toggle(paneId))) return
+  voiceTyping(paneId)
+}
+// The mic's key (Settings > Voice typing): off wherever it listens, else on
+// for the active pane.
+function micKeyPressed() {
+  if (liveTalk.live.paneId) liveTalk.stop()
+  else if (activeId.value && !dialogOpen()) toggleLiveTalk(activeId.value)
+}
+// The same key from any program (micShortcut.js). With another one in front it
+// only starts live talk, never Windows dictation, which would type there.
+let lastMicKey = 0
+async function micKeyAnywhere() {
+  const now = Date.now()
+  const held = now - lastMicKey < 400 // the key held down repeats
+  lastMicKey = now
+  if (held) return
+  if (document.hasFocus()) return micKeyPressed()
+  if (liveTalk.live.paneId) return liveTalk.stop()
+  const leaf = activeId.value && findLeaf(activeId.value)
+  if (!leaf || !isAgentLeaf(leaf) || !(await liveTalk.toggle(leaf.id))) playMicSound(false)
+}
+let offMicKey = null
+onMounted(() => (offMicKey = window.shellApi.onMicKey ? window.shellApi.onMicKey(micKeyAnywhere) : null))
+onBeforeUnmount(() => offMicKey && offMicKey())
+watch(
+  () => (settings.micKeyEverywhere && !micKeyChoosing.value ? settings.micKey : ''),
+  async (chord) => {
+    if (!window.shellApi.setMicKey) return // Tessel started before this was added
+    const given = await window.shellApi.setMicKey(chord)
+    if (!micKeyChoosing.value) micKeyRefused.value = !!chord && !given
+  },
+  { immediate: true }
+)
+watch(
+  () => liveTalk.live.state,
+  (state, before) => {
+    if (document.hasFocus()) return
+    if (state === 'off') playMicSound(false)
+    else if (before === 'starting') playMicSound(true)
+  }
+)
 
 // The New menu's "Install agents or add your own": Settings > Agents, with
 // the agents not installed unfolded.
@@ -14475,6 +14542,12 @@ function onKey(e, opts = {}) {
   if (isFloatingToggleKey(e) && !dialogOpen()) {
     e.preventDefault()
     if (!e.repeat) toggleFloating()
+    return
+  }
+  // Also while you type in a field: it writes nothing.
+  if (isMicKey(e, settings.micKey)) {
+    e.preventDefault()
+    if (!e.repeat) micKeyPressed()
     return
   }
   if (!opts.fromEditor && typingInField(e) && e.key !== 'Escape' && e.key !== 'F1') return
