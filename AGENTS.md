@@ -12,6 +12,17 @@ Every push that adds, changes or removes something a user can see updates
 - A bug fix with nothing a user would read about needs no README line.
 - Say in your report that the README was updated.
 
+## Keep the website current
+
+`tesselcode.com` (`site/public/`) goes online by itself with each push to `main`
+that touches it or the interface, and with each release. Its demo and its version
+follow alone; its text does not:
+
+- A push that makes a sentence of the home page or of `privacy.html` false corrects
+  it, in English and French.
+- The home page describes what its download button gives: a new feature goes on it
+  with the release that contains it, not before.
+
 ## Leave the release version alone
 
 `version` in `package.json` belongs to releases. Do not change it for a normal

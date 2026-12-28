@@ -1,7 +1,7 @@
 name: Site
 
 # Builds the public site (site/) with its demo, the app's real renderer (web-demo/),
-# checks it (scripts/check-demo.mjs) and puts it online. Only from main, never for a
+# checks it (scripts/check-demo.mjs) and puts it online. Only main's code, never for a
 # pull request: a deploy needs the repository's secrets.
 on:
   push:
@@ -15,9 +15,13 @@ on:
       # The demo's launcher lists the agents of src/main/index.js.
       - 'src/main/index.js'
       - 'scripts/check-demo.mjs'
+      - 'scripts/stamp-site.mjs'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/site.yml'
+  # A new release: the home page says its version (scripts/stamp-site.mjs).
+  release:
+    types: [released]
 
 permissions:
   contents: read
@@ -57,6 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # A release runs on its tag: the site is always main's.
+          ref: main
           # The header's build number counts the commits (web-demo/vite.config.mjs).
           fetch-depth: 0
 
@@ -71,6 +77,10 @@ jobs:
 
       # Builds site/demo/public, then runs scripts/check-demo.mjs: a problem stops here.
       - run: npm run build:site
+
+      - run: node scripts/stamp-site.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - uses: actions/upload-artifact@v4
         with:

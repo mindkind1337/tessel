@@ -764,7 +764,8 @@ copy in `dist/win-unpacked/` without the installer.
 The website is in `site/` and its demo in `web-demo/`, on an address of its own
 (`demo.tesselcode.com`): `npm run build:site` builds the demo into `site/demo/public/`
 and checks it (no local path, user name, token or oversized file). A push to `main` that touches them or the interface puts the site
-online (`.github/workflows/site.yml`).
+online (`.github/workflows/site.yml`), and so does a new release: the home page
+shows the version and date of the latest one (`scripts/stamp-site.mjs`).
 
 Saved workspaces, settings and tasks live in `%APPDATA%\tessel` for the
 installed app and `%APPDATA%\tessel-dev` for the dev build, so one of each can
