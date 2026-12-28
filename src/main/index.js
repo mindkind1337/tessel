@@ -1,7 +1,8 @@
 import { createFileDownload } from './fileDownload'
 import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
-import { app, BrowserWindow, Menu, ipcMain, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
+import { createWheelHook } from './wheelHook'
+import { app, BrowserWindow, Menu, ipcMain, globalShortcut, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
 import os from 'os'
@@ -5974,7 +5975,8 @@ ipcMain.on('window:theme', (event, theme) => {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return
   if (typeof theme !== 'string') return
   windowTheme = theme.slice(0, 64)
-  mainWindow.setTitleBarOverlay({ ...titleBarColors(theme), height: 39 })
+  // See-through window: the buttons' strip stays clear, the page's own bar shows under it.
+  mainWindow.setTitleBarOverlay({ ...titleBarColors(theme), ...(windowGlass ? { color: '#00000000' } : {}), height: 39 })
 })
 // After an update: { from, to } once, on the first start of the new version.
 ipcMain.handle('update:justInstalled', () => {
@@ -6002,13 +6004,32 @@ app.on('web-contents-created', (_event, contents) => {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
+// The see-through window (Settings > Accessories, "Transparent window"): created
+// transparent when it was asked for, so the pin's slider can fade its
+// backgrounds while the text keeps all its opacity (setOpacity fades
+// everything). Windows only makes a window transparent at its creation: a
+// change takes effect at the next start.
+function glassFile() {
+  return join(app.getPath('userData'), 'window-glass.json')
+}
+function glassAsked() {
+  try {
+    return JSON.parse(fs.readFileSync(glassFile(), 'utf8')).on === true
+  } catch {
+    return false
+  }
+}
+let windowGlass = false
 function createWindow() {
+  windowGlass = glassAsked()
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 640,
     minHeight: 400,
-    backgroundColor: '#101216',
+    // See-through: nothing painted under the page, whose backgrounds fade.
+    backgroundColor: windowGlass ? '#00000000' : '#101216',
+    ...(windowGlass ? { transparent: true } : {}),
     title: 'Tessel',
     autoHideMenuBar: true,
     // Merge the title bar and our toolbar into one unified bar: hide the native
@@ -6018,14 +6039,14 @@ function createWindow() {
     ...(fs.existsSync(appIconPath()) ? { icon: appIconPath() } : {}),
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#101216',
+      color: windowGlass ? '#00000000' : '#101216',
       symbolColor: '#d6d9df',
       height: 39
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      // Lets the window mark itself as the dev build.
-      additionalArguments: app.isPackaged ? [] : ['--tessel-dev'],
+      // Lets the window mark itself as the dev build, and as see-through.
+      additionalArguments: [...(app.isPackaged ? [] : ['--tessel-dev']), ...(windowGlass ? ['--tessel-glass'] : [])],
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
@@ -6143,6 +6164,16 @@ function createWindow() {
   loadPage().catch((err) => log.error('window', `the page did not load: ${err.message}`)).finally(() => clearTimeout(slowLoad))
   // Its listeners are there: what the terminal host said for it goes now.
   win.webContents.on('did-finish-load', pageDidLoad)
+  // Click-through (the pinned window's toggle) ends with the page that asked
+  // for it: a page loading again or gone never leaves the window unclickable.
+  win.webContents.on('did-start-loading', () => {
+    if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+    setClickThroughKeys(false)
+  })
+  win.webContents.on('render-process-gone', () => {
+    if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+    setClickThroughKeys(false)
+  })
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     logCrashContext(`renderer gone: reason=${details.reason} exitCode=${details.exitCode}`)
@@ -6203,7 +6234,12 @@ function createWindow() {
     automations.setWindowReady(false)
     cliBridge.windowGone()
   })
+  // Pinned and Alt+Tab'd away: back on top once the other window has come in
+  // front (pinBackOnTop; the guard's interval does the rest).
+  mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))
   mainWindow.on('closed', () => {
+    guardPin(false)
+    setClickThroughKeys(false)
     mainWindow = null
     automations.setWindowReady(false)
     cliBridge.windowGone()
@@ -6314,11 +6350,123 @@ function cliFocusWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   // Windows keeps a background program from taking the focus: on top for a
-  // moment brings the window to the front all the same.
-  mainWindow.setAlwaysOnTop(true)
+  // moment brings the window to the front all the same. A window pinned on
+  // top (the toolbar's pin) stays pinned.
+  const pinned = mainWindow.isAlwaysOnTop()
+  mainWindow.setAlwaysOnTop(true, pinned ? PIN_LEVEL : 'floating')
   mainWindow.focus()
-  mainWindow.setAlwaysOnTop(false)
+  if (!pinned) mainWindow.setAlwaysOnTop(false)
 }
+// The pin, against windows that push it down: Alt+Tab to a game that makes
+// itself topmost (full screen or borderless), another window put on top.
+// While pinned, Tessel takes its place on top again right after losing the
+// focus and then every PIN_GUARD_MS, without taking the focus (setAlwaysOnTop
+// does not activate), so the window in front keeps the keyboard.
+const PIN_LEVEL = 'screen-saver'
+const PIN_GUARD_MS = 1500
+let pinGuard = null
+// Setting the level again puts the window at the top of the windows kept on
+// top, without moving, resizing or activating it (not moveTop: on Windows it
+// passes the window's position and size again, in DIPs).
+function pinBackOnTop() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return false
+  if (mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFocused()) return false
+  mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
+  return true
+}
+function guardPin(on) {
+  if (pinGuard) clearInterval(pinGuard)
+  pinGuard = null
+  if (!on) return
+  pinGuard = setInterval(pinBackOnTop, PIN_GUARD_MS)
+  if (pinGuard.unref) pinGuard.unref()
+}
+// The toolbar's pin (Settings: alwaysOnTop): Tessel's window stays above every
+// other window, until it is unpinned. -> whether it is on top now.
+ipcMain.handle('window:setAlwaysOnTop', (event, on) => {
+  if (!fromMainWindow(event)) return false
+  if (on === true) mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
+  else mainWindow.setAlwaysOnTop(false)
+  guardPin(on === true)
+  return mainWindow.isAlwaysOnTop()
+})
+// The pinned window's see-through slider (Settings: pinOpacity): the whole
+// window, text included, so never below 20% where it could no longer be read
+// or found again. Anything not a number puts it back opaque. -> the opacity now.
+const MIN_WINDOW_OPACITY = 0.2
+ipcMain.handle('window:setOpacity', (event, value) => {
+  if (!fromMainWindow(event)) return 1
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 1
+  mainWindow.setOpacity(Math.min(1, Math.max(MIN_WINDOW_OPACITY, n)))
+  return mainWindow.getOpacity()
+})
+// Settings > Accessories, "Transparent window": saved for the next start (the
+// window is made see-through only when it is created). -> { active, asked }.
+ipcMain.handle('window:setGlass', (event, on) => {
+  if (fromMainWindow(event)) {
+    try {
+      fs.writeFileSync(glassFile(), JSON.stringify({ on: on === true }))
+    } catch {
+      /* not saved: asked stays as it was */
+    }
+  }
+  return { active: windowGlass, asked: glassAsked() }
+})
+// The pinned window's click-through (the toolbar's toggle): clicks go to the
+// window underneath, except where the page says the pointer is on its top bar;
+// it says so again as the pointer moves (forward keeps the moves coming while
+// the clicks pass through). -> whether clicks pass through now.
+ipcMain.handle('window:setClickThrough', (event, on) => {
+  if (!fromMainWindow(event)) return false
+  mainWindow.setIgnoreMouseEvents(on === true, { forward: true })
+  return on === true
+})
+// Clicks through Tessel, its keys: the window underneath has the keyboard (a
+// game), so they are the system's while the mode is on (the renderer turns
+// them on and off with it): Ctrl+- less visible, Ctrl++ (Ctrl+=, numpad +)
+// more visible, Esc back to opaque. The window underneath does not get them
+// meanwhile. -> the accelerators taken (one held by another app is left out).
+const CLICK_THROUGH_KEYS = {
+  less: ['CommandOrControl+-', 'CommandOrControl+numsub'],
+  more: ['CommandOrControl+=', 'CommandOrControl+Plus', 'CommandOrControl+numadd'],
+  reset: ['Escape']
+}
+let clickThroughKeys = []
+// And Ctrl+wheel from any window (wheelHook.js), up more visible, down less.
+const wheelHook = createWheelHook({
+  spawn,
+  onStep: (step) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:pinOpacityKey', step)
+  },
+  log: (level, text) => (level === 'warn' ? log.warn('window', text) : log.info('window', text))
+})
+function setClickThroughKeys(on) {
+  for (const accelerator of clickThroughKeys) globalShortcut.unregister(accelerator)
+  clickThroughKeys = []
+  if (!on || !mainWindow || mainWindow.isDestroyed()) {
+    wheelHook.stop()
+    return []
+  }
+  wheelHook.start()
+  for (const [step, accelerators] of Object.entries(CLICK_THROUGH_KEYS)) {
+    for (const accelerator of accelerators) {
+      let taken
+      try {
+        taken = globalShortcut.register(accelerator, () => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:pinOpacityKey', step)
+        })
+      } catch {
+        taken = false
+      }
+      if (taken) clickThroughKeys.push(accelerator)
+    }
+  }
+  return clickThroughKeys.slice()
+}
+ipcMain.handle('window:setClickThroughKeys', (event, on) => {
+  if (!fromMainWindow(event)) return []
+  return setClickThroughKeys(on === true)
+})
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),
   focus: async () => {

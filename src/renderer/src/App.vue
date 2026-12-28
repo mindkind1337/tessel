@@ -41,6 +41,8 @@ import { devUpdateBadgeShown } from './devUpdateBadge'
 import UpdateCard from './components/UpdateCard.vue'
 import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
+import { glass, paintGlass, applyGlassAlpha } from './windowGlass'
+import { passesClicks } from './clickThrough'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
 import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels, rereadHostModelsSoon } from './agentModels'
@@ -143,7 +145,7 @@ import { prefetchAttaches, terminalLeafIds } from './restoreAttach'
 import { afterStartup, startupBegins, startupFinished } from './startupIdle'
 import { paneOpenLine } from '../../shared/paneTiming'
 import { tasks as boardTasks, setTasks, updateTask, removeTask, addTask, deletedTaskIds, addDeletedTasks, takeDeletedToPurge, cardOnBoard, beginBoardLoad, endBoardLoad, watchBoard } from './taskBoardStore'
-import { toolbarFitLevel } from './toolbarFit'
+import { toolbarFitPlan } from './toolbarFit'
 import { usageScopeEntries, usageScopeRoots, rememberUsageCopies, loadUsageCopies, saveUsageCopies } from './usageStats'
 import { createSaveScheduler } from './saveScheduler'
 import { taskHistory, historyVersion, createHistorySync, setTaskHistory, backfillHistory, setHistoryDescriber } from './taskHistory'
@@ -1359,23 +1361,35 @@ function fitToolbar() {
   if (!bar || !left || !right) return
   const was = toolbarTight.value
   bar.classList.remove('tb-tight-1', 'tb-tight-2')
+  bar.dataset.over = '0'
+  // The left group whole: in a narrow window it may shrink (style.css, a long
+  // workspace name gives way), and with everything shown for this read the
+  // right group squeezed it to nothing; measured at 0 px, the toolbar never
+  // went tight enough and the command box lay over the brand's chips.
+  const leftShrink = left.style.flexShrink
+  left.style.flexShrink = '0'
   const style = getComputedStyle(bar)
   const avail = bar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - 2 * (parseFloat(style.gap) || 0)
-  let secondary = 0
-  for (const el of right.querySelectorAll('.tb-secondary, .toolbar-sep')) secondary += el.getBoundingClientRect().width + 2
+  // The separators, then each secondary button in order (toolbarFitPlan
+  // hides only as many of the last ones as the room asks).
+  let seps = 0
+  for (const el of right.querySelectorAll('.toolbar-sep')) seps += el.getBoundingClientRect().width + 2
+  const secondaries = Array.from(right.querySelectorAll(':scope > .tb-secondary'), (el) => el.getBoundingClientRect().width + 2)
   const more = right.querySelector('.tb-more')
-  const version = left.querySelector('.brand-version')
-  const level = toolbarFitLevel({
+  const plan = toolbarFitPlan({
     avail,
     left: left.getBoundingClientRect().width,
     right: right.getBoundingClientRect().width,
-    secondary,
-    more: more ? Math.max(28, more.getBoundingClientRect().width) : 28,
-    version: version ? version.getBoundingClientRect().width : 0
+    seps,
+    secondaries,
+    more: more ? Math.max(28, more.getBoundingClientRect().width) : 28
   })
+  left.style.flexShrink = leftShrink
   if (was >= 1) bar.classList.add('tb-tight-1')
   if (was >= 2) bar.classList.add('tb-tight-2')
-  if (level !== was) toolbarTight.value = level
+  // style.css: the last `over` secondary buttons hidden (data-over).
+  bar.dataset.over = String(plan.over)
+  if (plan.level !== was) toolbarTight.value = plan.level
 }
 onMounted(() => {
   if (typeof ResizeObserver !== 'function') return
@@ -1387,6 +1401,13 @@ onBeforeUnmount(() => {
   if (toolbarFitObserver) toolbarFitObserver.disconnect()
   toolbarFitObserver = null
 })
+
+// The top bar's buttons that are shown (Settings > Accessories hides the
+// others). Broadcast and click-through stay while they are on: their button is
+// how they are turned off.
+const barShows = (id) => !settings.toolbarHidden.includes(id) || (id === 'broadcast' && broadcast.value) || (id === 'clickThrough' && clickThrough.value)
+const barShowsAny = (...ids) => ids.some(barShows)
+const barShowsPin = computed(() => barShows('pin') || (settings.alwaysOnTop && barShowsAny('opacity', 'clickThrough')))
 
 const updateLabel = computed(() => t('app.toolbar.updateVersion', 'Update {{version}}', { version: updateStatus.value.version }))
 
@@ -4265,6 +4286,177 @@ function toggleBroadcast() {
   broadcast.value = !broadcast.value
 }
 
+// The toolbar's pin: Tessel's window stays above every other window. Saved
+// with the settings, so it comes back pinned at the next launch.
+function toggleAlwaysOnTop() {
+  settings.alwaysOnTop = !settings.alwaysOnTop
+}
+watch(
+  () => settings.alwaysOnTop,
+  (on) => {
+    if (window.shellApi.setAlwaysOnTop) window.shellApi.setAlwaysOnTop(!!on)
+  },
+  { immediate: true }
+)
+// While pinned, the slider beside the pin makes the whole window see-through
+// (settings.pinOpacity, 20%..100%); unpinned, it is opaque again.
+const pinOpacityPercent = computed(() => Math.round((Number(settings.pinOpacity) || 1) * 100))
+function setPinOpacity(percent) {
+  const n = Number(percent)
+  if (Number.isFinite(n)) settings.pinOpacity = Math.min(100, Math.max(20, Math.round(n))) / 100
+}
+// A step of the pinned window's opacity, from click-through's keys (Ctrl+-,
+// Ctrl++, Esc: back to opaque) or Ctrl+wheel: 'less' | 'more' | 'reset'.
+const PIN_OPACITY_STEP = 10
+function stepPinOpacity(step) {
+  if (!settings.alwaysOnTop) return
+  if (step === 'reset') setPinOpacity(100)
+  else if (step === 'more' || step === 'less') {
+    // Settings > Accessories; the constant when none is set.
+    const by = Number(settings.pinOpacityStep) || PIN_OPACITY_STEP
+    setPinOpacity(pinOpacityPercent.value + (step === 'more' ? by : -by))
+  }
+}
+// Pinned: Ctrl+wheel anywhere in Tessel sets its opacity (up, more visible),
+// before a terminal scrolls or the page zooms. A Ctrl+wheel something else
+// already took (a chat's text size) is left to it.
+function pinOpacityWheel(e) {
+  if (!settings.alwaysOnTop || !e.ctrlKey || e.altKey || e.metaKey || !e.deltaY || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopPropagation()
+  stepPinOpacity(e.deltaY < 0 ? 'more' : 'less')
+}
+let offPinOpacityKey = null
+onMounted(() => {
+  window.addEventListener('wheel', pinOpacityWheel, { capture: true, passive: false })
+  if (window.shellApi.onPinOpacityKey) offPinOpacityKey = window.shellApi.onPinOpacityKey(stepPinOpacity)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('wheel', pinOpacityWheel, { capture: true })
+  if (offPinOpacityKey) offPinOpacityKey()
+  offPinOpacityKey = null
+})
+// The opacity shown glides to the one asked (slider, keys, Ctrl+wheel):
+// OPACITY_EASE of the way at each frame, so a step takes a few frames, without
+// a jump (the whole window's opacity, cheap at every frame). A see-through
+// window (Settings > Accessories) fades only its backgrounds, the text keeps all
+// its opacity (windowGlass.js: two CSS variables, and the browser glides).
+const OPACITY_EASE = 0.35
+let shownOpacity = null
+let opacityFrame = 0
+let glassWindowOpaque = false
+const pinOpacityTarget = () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1)
+function showOpacity(value) {
+  shownOpacity = value
+  if (glass.active) {
+    if (!glassWindowOpaque && window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(1)
+    glassWindowOpaque = true
+    glass.alpha = value
+    applyGlassAlpha()
+  } else if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(value)
+}
+function easeOpacity() {
+  if (shownOpacity === null || typeof requestAnimationFrame !== 'function') {
+    showOpacity(pinOpacityTarget())
+    return
+  }
+  if (opacityFrame) return
+  // A see-through window: every change restyles the whole page (some 120 ms
+  // here), so one change per frame at most, the latest asked; the glide is the
+  // browser's (a transition on the backgrounds, windowGlass.js).
+  if (glass.active) {
+    opacityFrame = requestAnimationFrame(() => {
+      opacityFrame = 0
+      showOpacity(pinOpacityTarget())
+    })
+    return
+  }
+  const frame = () => {
+    const goal = pinOpacityTarget()
+    const next = shownOpacity + (goal - shownOpacity) * OPACITY_EASE
+    if (Math.abs(goal - next) < 0.004) {
+      opacityFrame = 0
+      showOpacity(goal)
+      return
+    }
+    showOpacity(next)
+    opacityFrame = requestAnimationFrame(frame)
+  }
+  opacityFrame = requestAnimationFrame(frame)
+}
+watch(pinOpacityTarget, easeOpacity, { immediate: true })
+// The theme's colours read again once it is applied (a palette theme sets
+// them when the page starts).
+onMounted(() => {
+  if (glass.active) paintGlass()
+})
+onBeforeUnmount(() => {
+  if (opacityFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(opacityFrame)
+  opacityFrame = 0
+})
+// Another theme: the faded backgrounds are painted again from its colours.
+watch(
+  () => settings.theme,
+  () => {
+    if (glass.active) paintGlass()
+  }
+)
+// Settings > Accessories, "Transparent window": saved for the window's next start.
+watch(
+  () => settings.glassWindow,
+  (on) => {
+    if (window.shellApi.setWindowGlass) window.shellApi.setWindowGlass(!!on)
+  }
+)
+// The pinned window's click-through (the toggle beside the pin, not saved:
+// every start takes its clicks): clicks go to the window underneath, except on
+// the top bar and its menus (clickThrough.js), judged as the pointer moves.
+const clickThrough = ref(false)
+let clicksPass = false
+function letClicksPass(pass) {
+  if (pass === clicksPass) return
+  clicksPass = pass
+  if (window.shellApi.setClickThrough) window.shellApi.setClickThrough(pass)
+}
+function clickThroughMove(e) {
+  letClicksPass(passesClicks({ on: clickThrough.value, target: e.target, menuOpen: !!openMenu.value }))
+}
+function toggleClickThrough() {
+  clickThrough.value = !clickThrough.value
+}
+// Its keys, only while it is on; Settings > Accessories turns them off, and the
+// window underneath (a game) then keeps them.
+function clickThroughKeys() {
+  if (window.shellApi.setClickThroughKeys) window.shellApi.setClickThroughKeys(clickThrough.value && settings.clickThroughKeys !== false)
+}
+watch(
+  () => settings.clickThroughKeys,
+  () => {
+    if (clickThrough.value) clickThroughKeys()
+  }
+)
+watch(clickThrough, (on) => {
+  // Its keys (Ctrl+-, Ctrl++, Esc) work from the window underneath too.
+  clickThroughKeys()
+  if (on) document.addEventListener('mousemove', clickThroughMove, true)
+  else {
+    document.removeEventListener('mousemove', clickThroughMove, true)
+    letClicksPass(false)
+  }
+})
+// Unpinned: Tessel takes its clicks again.
+watch(
+  () => settings.alwaysOnTop,
+  (on) => {
+    if (!on) clickThrough.value = false
+  }
+)
+onBeforeUnmount(() => {
+  document.removeEventListener('mousemove', clickThroughMove, true)
+  letClicksPass(false)
+  if (window.shellApi.setClickThroughKeys) window.shellApi.setClickThroughKeys(false)
+})
+
 function applyGrid(v) {
   if (!v) return
   const [cols, rows] = v.split('x').map(Number)
@@ -4372,6 +4564,9 @@ function buildCommands() {
   add(layout, floating.state.open ? t('app.cmd.hideFloating', 'Hide the floating terminal') : t('app.cmd.showFloating', 'Show the floating terminal'), toggleFloating, {
     shortcut: 'Ctrl+`',
     hint: t('app.cmd.floatingHint', "A terminal over the workspace, in the project's folder; it keeps running when hidden")
+  })
+  add(layout, settings.alwaysOnTop ? t('app.cmd.unpinWindow', 'Unpin Tessel (no longer above other windows)') : t('app.cmd.pinWindow', 'Pin Tessel above other windows'), toggleAlwaysOnTop, {
+    hint: t('app.cmd.pinWindowHint', 'Tessel stays in front of every other window, even when you click elsewhere')
   })
 
   const agentsGroup = t('app.cmd.group.agents', 'Agents')
@@ -15147,10 +15342,80 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <span class="toolbar-sep"></span>
+        <span v-if="barShowsAny('usage', 'notifications')" class="toolbar-sep"></span>
 
-        <UsageMenu :host-usage="liveShare.hostUsage()" :host-name="liveShare.state.guest.host || ''" @details="openSettingsAt('stats')" @accounts="(where) => openSettingsAt('accounts', where)" />
-        <NotificationsMenu @focus-pane="focusPane" />
+        <UsageMenu v-if="barShows('usage')" :host-usage="liveShare.hostUsage()" :host-name="liveShare.state.guest.host || ''" @details="openSettingsAt('stats')" @accounts="(where) => openSettingsAt('accounts', where)" />
+        <NotificationsMenu v-if="barShows('notifications')" @focus-pane="focusPane" />
+        <span v-if="barShowsPin" class="toolbar-sep"></span>
+        <!-- The pin and, while pinned, the opacity slider and click-through:
+             one group that never goes into the narrow window's menu (it
+             shrinks instead), so they are always one click away. -->
+        <div v-if="barShowsPin" class="tb-pin" :class="{ pinned: settings.alwaysOnTop }" data-test="pin-group">
+          <button
+            v-if="barShows('pin')"
+            class="tb-icon"
+            :class="{ on: settings.alwaysOnTop }"
+            data-test="pin-window"
+            :title="settings.alwaysOnTop ? t('app.toolbar.pinOn', 'Pinned: Tessel stays above every other window. Click to unpin.') : t('app.toolbar.pinOff', 'Pin Tessel above every other window')"
+            :aria-label="t('app.toolbar.pin', 'Pin above other windows')"
+            :aria-pressed="!!settings.alwaysOnTop"
+            @click="toggleAlwaysOnTop"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M6 2.2h4M6.6 2.2v3.6L4.4 8.3v1.1h7.2V8.3L9.4 5.8V2.2M8 9.4v4.4"
+                stroke="currentColor"
+                stroke-width="1.3"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                :fill="settings.alwaysOnTop ? 'currentColor' : 'none'"
+              />
+            </svg>
+          </button>
+          <template v-if="settings.alwaysOnTop">
+            <!-- How opaque the window is (a see-through window: its backgrounds only). -->
+            <label
+              v-if="barShows('opacity')"
+              class="tb-opacity"
+              data-test="pin-opacity"
+              :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left, or Ctrl+wheel, to see through Tessel.', { percent: pinOpacityPercent })"
+            >
+              <input
+                type="range"
+                min="20"
+                max="100"
+                step="5"
+                :value="pinOpacityPercent"
+                :style="{ '--at': (pinOpacityPercent - 20) / 80 }"
+                :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
+                @input="setPinOpacity($event.target.value)"
+              />
+              <span class="tb-opacity-value" aria-hidden="true">{{ pinOpacityPercent }}%</span>
+            </label>
+            <!-- Clicks go to the window underneath, except on this bar. -->
+            <button
+              v-if="barShows('clickThrough')"
+              class="tb-icon"
+              :class="{ on: clickThrough }"
+              data-test="click-through"
+              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Ctrl+- / Ctrl++ or Ctrl+wheel: less / more visible, Esc: opaque, even from that window. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable; Ctrl+- / Ctrl++ / Esc then set the opacity from any window)')"
+              :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
+              :aria-pressed="clickThrough"
+              @click="toggleClickThrough"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M4.2 2.4l8.2 5.3-3.7.9 2.1 4-1.6.8-2.1-4-2.9 2.5z"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linejoin="round"
+                  :fill="clickThrough ? 'currentColor' : 'none'"
+                />
+              </svg>
+            </button>
+          </template>
+        </div>
+        <span v-if="livePill || barShowsAny('liveShare', 'issues', 'broadcast')" class="toolbar-sep"></span>
         <!-- Live Share: a pill while you share or are in a session (its
              popover has the details), else the button that opens it. -->
         <LiveSharePill
@@ -15167,7 +15432,7 @@ onBeforeUnmount(() => {
           @copy-invite="livePillCopyInvite"
         />
         <button
-          v-else
+          v-else-if="barShows('liveShare')"
           class="tb-icon tb-secondary"
           data-test="live-share-button"
           :title="t('liveShare.toolbar.title', 'Live Share: share your screen, or join someone’s')"
@@ -15180,7 +15445,7 @@ onBeforeUnmount(() => {
             <path d="M10.6 3.2a2.3 2.3 0 010 4.2M12 9.9c1.1.5 1.9 1.6 2.2 3.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
           </svg>
         </button>
-        <div class="menu-group tb-secondary" @pointerdown.stop>
+        <div v-if="barShows('issues')" class="menu-group tb-secondary" @pointerdown.stop>
           <button class="tb-icon" :aria-label="t('app.toolbar.issues', 'Issues')" :title="t('app.toolbar.issuesTitle', 'GitHub and Linear issues')" aria-haspopup="menu" :aria-expanded="openMenu === 'issues'" @click="toggleMenu('issues')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.7" stroke="currentColor" stroke-width="1.3" /><path d="M8 4.5v4M8 11h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
           </button>
@@ -15190,6 +15455,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <button
+          v-if="barShows('broadcast')"
           class="tb-icon tb-secondary"
           :class="{ on: broadcast, warn: broadcast }"
           :title="broadcast ? t('app.toolbar.broadcastOn', 'Broadcast is on: type once into every pane with write checked (Ctrl+Shift+B)') : t('app.toolbar.broadcastOff', 'Broadcast is off: type once into every pane with write checked (Ctrl+Shift+B)')"
@@ -15207,7 +15473,8 @@ onBeforeUnmount(() => {
             />
           </svg>
         </button>
-        <div class="menu-group tb-secondary" @pointerdown.stop>
+        <span v-if="barShowsAny('layout', 'floating', 'leftPanel', 'rightPanel')" class="toolbar-sep"></span>
+        <div v-if="barShows('layout')" class="menu-group tb-secondary" @pointerdown.stop>
           <button
             class="tb-icon"
             :class="{ open: openMenu === 'layout' }"
@@ -15285,6 +15552,7 @@ onBeforeUnmount(() => {
         </div>
         <!-- The floating terminal (Ctrl+`), over the workspace. -->
         <button
+          v-if="barShows('floating')"
           class="tb-icon tb-secondary"
           :class="{ on: floating.state.open }"
           :title="t('app.toolbar.floatingTitle', 'Floating terminal (Ctrl+`)')"
@@ -15300,9 +15568,12 @@ onBeforeUnmount(() => {
             <path v-if="!floating.state.open" d="M4.6 4.6l1.5 1.3-1.5 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
-        <!-- The two side panels, shown or hidden (filled half = shown). -->
+        <!-- The two side panels, shown or hidden (filled half = shown). Never
+             under "more" in a narrow window (not tb-secondary): they stay in the
+             bar unless Settings > Accessories hides them. -->
         <button
-          class="tb-icon tb-panel-toggle tb-secondary"
+          v-if="barShows('leftPanel')"
+          class="tb-icon tb-panel-toggle"
           :title="t('app.toolbar.toggleSidebar', 'Toggle the left sidebar')"
           :aria-label="t('app.toolbar.toggleSidebar', 'Toggle the left sidebar')"
           :aria-pressed="!sidebarCollapsed"
@@ -15316,7 +15587,8 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <button
-          class="tb-icon tb-panel-toggle tb-secondary"
+          v-if="barShows('rightPanel')"
+          class="tb-icon tb-panel-toggle"
           :title="t('app.toolbar.toggleRightPanel', 'Toggle the right sidebar')"
           :aria-label="t('app.toolbar.toggleRightPanel', 'Toggle the right sidebar')"
           :aria-pressed="taskPanelOpen"
@@ -15393,6 +15665,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <span class="toolbar-sep"></span>
         <button
           class="tb-icon"
           :title="t('app.toolbar.settingsTitle', 'Settings (Ctrl+,)')"

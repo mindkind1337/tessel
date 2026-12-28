@@ -654,6 +654,28 @@ like VS Code Live Share:
   floating terminal, the two side panels) gather under one `⋯` button, then the
   version and the command box's words go (its icon stays); the Live Share pill shows
   its dot and the number of people, its words in the tooltip.
+- **Pin above other windows**: the pin in the toolbar (also in the command palette)
+  keeps Tessel's window in front of every other window, even when you click
+  elsewhere; it is saved, so Tessel comes back pinned at the next launch. The pin and
+  its controls stay in the toolbar however narrow the window is (they shrink instead
+  of moving into the `⋯` menu).
+  While pinned, a slider beside the pin makes the whole window see-through (20% to
+  100%, saved too), to watch what is behind Tessel and still read its terminals;
+  unpinned, the window is opaque again. With **Transparent window** on (Settings →
+  Accessories, from the next start), the slider fades only the backgrounds: the text of
+  the terminals and of the interface keeps all its opacity. Also while pinned,
+  **Clicks through Tessel** (the arrow beside the slider) sends every click to the
+  window underneath, except on Tessel's top bar and its menus, where it is turned
+  off again; unpinning or reloading the window turns it off too. While it is on,
+  Ctrl+- and Ctrl++ make Tessel less or more visible and Esc makes it opaque, even
+  from the window underneath (a game: it does not get those keys meanwhile);
+  Ctrl+wheel sets it too, over a pinned Tessel and, with click-through on, from
+  any window (that window does not get the wheel while Ctrl is held). A pinned Tessel
+  takes its place on top again by itself when a window pushes it down (Alt+Tab to a
+  game that keeps itself on top), without taking the keyboard from that window.
+  **Settings → Accessories** holds all of this in one place, with the size of an
+  opacity step, whether those keys work from other windows, and which buttons the
+  top bar shows.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - Low CPU and GPU use: hidden terminals stop drawing while agents work.

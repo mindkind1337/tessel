@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toolbarFitLevel, TOOLBAR_CENTRE_MIN } from '../toolbarFit'
+import { toolbarFitLevel, toolbarFitPlan, TOOLBAR_CENTRE_MIN } from '../toolbarFit'
 
 // The toolbar's three levels, from the room it has (App.vue measures, this decides).
 describe('toolbarFitLevel', () => {
@@ -24,5 +24,28 @@ describe('toolbarFitLevel', () => {
   })
   it('no room known: nothing hidden', () => {
     expect(toolbarFitLevel({ avail: 0, ...groups })).toBe(0)
+  })
+})
+
+// Measured in Tessel at 1000 px (2026-12-28): 20 px short hid all seven buttons at once.
+describe('toolbarFitPlan: one button at a time', () => {
+  const groups = { left: 133, right: 655, seps: 5 * 15, secondaries: Array(7).fill(32), more: 30 }
+  it('everything shown when it all fits', () => {
+    expect(toolbarFitPlan({ avail: 900, ...groups })).toEqual({ level: 0, over: 0 })
+  })
+  it('20 px short: the separators go, every button stays', () => {
+    expect(toolbarFitPlan({ avail: 828, ...groups })).toEqual({ level: 1, over: 0 })
+  })
+  it('narrower: only as many of the last buttons as needed go under "more"', () => {
+    // 728 px: 580 - 3 x 32 + 32 = 516; 133 + 516 + 60 = 709.
+    expect(toolbarFitPlan({ avail: 728, ...groups })).toEqual({ level: 1, over: 3 })
+    expect(toolbarFitPlan({ avail: 709, ...groups })).toEqual({ level: 1, over: 3 })
+    expect(toolbarFitPlan({ avail: 708, ...groups })).toEqual({ level: 1, over: 4 })
+  })
+  it('all of them out and still short: the tightest level', () => {
+    expect(toolbarFitPlan({ avail: 400, ...groups })).toEqual({ level: 2, over: 7 })
+  })
+  it('no room known: nothing hidden', () => {
+    expect(toolbarFitPlan({ avail: 0, ...groups })).toEqual({ level: 0, over: 0 })
   })
 })

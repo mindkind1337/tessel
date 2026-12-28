@@ -130,6 +130,72 @@ body.popup-open .toolbar {
   -webkit-app-region: no-drag;
 }
 
+/* The pin group (App.vue): the pin and, while pinned, its opacity slider and
+   click-through. It never goes into the narrow window's menu: it shrinks
+   instead. Dragging the slider must not drag the window. */
+.toolbar .tb-pin {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+.tb-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+/* A thin line, filled up to its knob (--at, 0..1: where the value is). */
+.tb-opacity input[type='range'] {
+  width: 72px;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tb-opacity input[type='range']::-webkit-slider-runnable-track {
+  --fill: calc((100% - 10px) * var(--at, 1) + 5px);
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--border-strong) var(--fill));
+}
+.tb-opacity input[type='range']::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -3.5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-strong);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.tb-opacity:hover input[type='range']::-webkit-slider-thumb,
+.tb-opacity input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.tb-opacity-value {
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* A narrow window: a shorter slider; at the narrowest, its percent is in its tooltip. */
+.toolbar.tb-tight-1 .tb-opacity input[type='range'] {
+  width: 56px;
+}
+.toolbar.tb-tight-2 .tb-opacity input[type='range'] {
+  width: 44px;
+}
+.toolbar.tb-tight-2 .tb-opacity-value {
+  display: none;
+}
+
 .toolbar button,
 .toolbar .menu-group {
   -webkit-app-region: no-drag;
@@ -157,11 +223,13 @@ body.popup-open .toolbar {
   color: #facc15;
 }
 
+/* Between two groups of buttons: a thin line with its room inside its own
+   width (App.vue fitToolbar measures it; a margin would not be counted). */
 .toolbar-sep {
-  width: 1px;
-  height: 18px;
-  background: var(--border-strong);
-  margin: 0 4px;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 16px;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat;
 }
 
 .toolbar .spacer {
@@ -5438,10 +5506,12 @@ body.pane-dragging * {
 
 /* A tight toolbar (App.vue fitToolbar, from the room it measures; not the
    window's width: the dev chips, the update pill and the Live Share pill
-   come and go): tb-tight-1 puts the secondary buttons (Live Share, issues,
-   broadcast, layout, floating terminal, the two panels) under one "more"
-   button; tb-tight-2 also drops the brand's version and the command box's
-   words (its icon stays). Nothing overlaps the version or the window's own
+   come and go): tb-tight-1 drops the separators, then only as many of the
+   secondary buttons (Live Share, issues, broadcast, layout, floating
+   terminal, the two panels) as the room asks, from the last one, under one
+   "more" button (data-over: how many); tb-tight-2 puts them all there and
+   also drops the brand's version and the command box's words (its icon
+   stays). Nothing overlaps the version or the window's own
    buttons. */
 .toolbar .tb-more {
   display: none;
@@ -5449,10 +5519,25 @@ body.pane-dragging * {
 .menu-check {
   color: var(--accent);
 }
-.toolbar.tb-tight-1 .tb-secondary {
+.toolbar.tb-tight-1[data-over='1'] .tb-secondary:nth-last-child(-n + 1 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='2'] .tb-secondary:nth-last-child(-n + 2 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='3'] .tb-secondary:nth-last-child(-n + 3 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='4'] .tb-secondary:nth-last-child(-n + 4 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='5'] .tb-secondary:nth-last-child(-n + 5 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='6'] .tb-secondary:nth-last-child(-n + 6 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='7'] .tb-secondary:nth-last-child(-n + 7 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='8'] .tb-secondary:nth-last-child(-n + 8 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='9'] .tb-secondary:nth-last-child(-n + 9 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='10'] .tb-secondary:nth-last-child(-n + 10 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='11'] .tb-secondary:nth-last-child(-n + 11 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='12'] .tb-secondary:nth-last-child(-n + 12 of .tb-secondary) {
   display: none !important;
 }
-.toolbar.tb-tight-1 .tb-more {
+.toolbar.tb-tight-2 .tb-secondary {
+  display: none !important;
+}
+.toolbar.tb-tight-1:not([data-over='0']) .tb-more,
+.toolbar.tb-tight-2 .tb-more {
   display: inline-flex;
 }
 .toolbar.tb-tight-1 .toolbar-sep {
@@ -5472,6 +5557,16 @@ body.pane-dragging * {
 .toolbar.tb-tight-2 .tb-command-text,
 .toolbar.tb-tight-2 .tb-command-kbd {
   display: none;
+}
+/* At the narrowest, the dev restart chip keeps its arrow only (its words are
+   in its tooltip and still read by screen readers): the pin and its slider
+   stay in the bar. */
+.toolbar.tb-tight-2 .brand-dev-update.restart {
+  font-size: 0;
+}
+.toolbar.tb-tight-2 .brand-dev-update.restart::before {
+  content: '\21bb';
+  font-size: 10.5px;
 }
 
 /* ================= Toolbar v3: identity | command box | icon toggles ================= */
@@ -5573,8 +5668,11 @@ body.pane-dragging * {
 .tb-center {
   display: flex;
   flex: 1 1 auto;
-  justify-content: center;
+  /* Short of room the search box is cut at its end, never spread over the
+     brand's chips or the buttons (centred, it overflowed on both sides). */
+  justify-content: safe center;
   min-width: 0;
+  overflow: hidden;
   padding: 0 16px;
 }
 
@@ -7855,19 +7953,27 @@ pre.confirm-code {
   position: relative;
 }
 
+/* Unread: the count beside the bell, never over it. */
+.notif-wrap .tb-icon.counted {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 6px 0 7px;
+}
+
 .notif-badge {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 9.5px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  font-size: 10.5px;
   font-weight: 600;
-  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
   text-align: center;
 }
 

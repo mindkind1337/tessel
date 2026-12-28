@@ -26,6 +26,9 @@ function onShared(channel, cb) {
 const api = {
   // True in the dev build (not the installed app); the toolbar shows it.
   isDev: process.argv.includes('--tessel-dev'),
+  // True when this window was created see-through (Settings > Accessories,
+  // "Transparent window"): the pin's slider fades only its backgrounds.
+  windowGlassActive: process.argv.includes('--tessel-glass'),
   // The build's sub id: { count, hash, text } | null (src/main/buildId.js).
   build: () => ipcRenderer.invoke('app:build'),
   listShells: () => ipcRenderer.invoke('shells:list'),
@@ -1023,6 +1026,22 @@ const api = {
     const handler = (_e, shown) => cb(shown)
     ipcRenderer.on('window:shown', handler)
     return () => ipcRenderer.removeListener('window:shown', handler)
+  },
+  // Keep the window above every other window (the toolbar's pin) -> on top now.
+  setAlwaysOnTop: (on) => ipcRenderer.invoke('window:setAlwaysOnTop', on === true),
+  // The whole window's opacity (0.2..1, the pinned window's slider) -> the opacity now.
+  setWindowOpacity: (value) => ipcRenderer.invoke('window:setOpacity', Number(value)),
+  // Ask for a see-through window at the next start -> { active, asked }.
+  setWindowGlass: (on) => ipcRenderer.invoke('window:setGlass', on === true),
+  // Clicks go to the window underneath (true) or to Tessel again (false).
+  setClickThrough: (on) => ipcRenderer.invoke('window:setClickThrough', on === true),
+  // Click-through's keys (Ctrl+-, Ctrl++, Esc), the system's while that mode is on -> the keys taken.
+  setClickThroughKeys: (on) => ipcRenderer.invoke('window:setClickThroughKeys', on === true),
+  // One of those keys pressed: cb('less' | 'more' | 'reset'). Returns an unsubscribe function.
+  onPinOpacityKey: (cb) => {
+    const handler = (_e, step) => cb(step)
+    ipcRenderer.on('window:pinOpacityKey', handler)
+    return () => ipcRenderer.removeListener('window:pinOpacityKey', handler)
   },
 
   // Subscriptions return an unsubscribe function.

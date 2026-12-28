@@ -132,6 +132,21 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // until you open their pane; one still running in the terminal host is
   // kept as it is (agentSleep.js sleepsAtStart).
   startAsleep: false,
+  // Tessel's window stays above every other window (the toolbar's pin).
+  alwaysOnTop: false,
+  // While pinned, how opaque the whole window is (0.2..1, the slider beside the
+  // pin): see what is behind Tessel and still read its terminals. 1 = opaque.
+  pinOpacity: 1,
+  // The window is created see-through (next start): the pin's slider then
+  // fades only the backgrounds, the text keeps all its opacity (windowGlass.js).
+  glassWindow: false,
+  // How much one step changes that opacity (Ctrl+wheel, click-through's keys), in %.
+  pinOpacityStep: 10,
+  // While clicks pass through Tessel, Ctrl+-, Ctrl++, Esc and Ctrl+wheel set its
+  // opacity from any window; off, that window (a game) keeps them.
+  clickThroughKeys: true,
+  // The top bar's buttons that are hidden (TOOLBAR_ITEMS, Settings > Accessories).
+  toolbarHidden: [],
   resumeAgents: true,
   // What a new project starts (projectLauncher.js): 'ask' (its launcher),
   // 'terminal', 'terminal:<shellId>' or 'agent:<agentId>'.
@@ -339,6 +354,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
 export const SIDEBAR_SORTS = ['name', 'smart', 'recent', 'repo', 'manual']
 export const WORKTREE_CARD_PROPERTIES = ['ports', 'inline-agents', 'host']
 export const STATUS_BAR_ITEMS = ['ssh', 'resource-usage', 'ports']
+// The top bar's buttons that can be hidden, in its order (App.vue).
+export const TOOLBAR_ITEMS = ['usage', 'notifications', 'pin', 'opacity', 'clickThrough', 'liveShare', 'issues', 'broadcast', 'layout', 'floating', 'leftPanel', 'rightPanel']
+export const PIN_OPACITY_STEPS = [5, 10, 20]
 export const MAX_LEFT_SIDEBAR_TINT_OPACITY = 0.35
 
 const idList = (v, max = 200) =>
@@ -390,6 +408,7 @@ const fresh = () => ({
   agentTerminalRules: {},
   agentTerminalWorkspaceRules: {},
   hiddenUsageProviders: [],
+  toolbarHidden: [],
   sidebarFilterRepoIds: [],
   sidebarCollapsedGroups: [],
   sidebarFolders: [],
@@ -455,6 +474,13 @@ export function loadSettings(saved) {
     if (key === 'orchestrationMaxDepth' && !(Number.isInteger(v) && v >= 1 && v <= NESTED_DEPTH_LIMIT)) continue
     if (key === 'orchestrationWorkerMode' && !['terminal', 'chat'].includes(v)) continue
     if (key === 'chatIdleMinutes' && !(Number.isInteger(v) && v >= 0 && v <= 1440)) continue
+    if (key === 'pinOpacityStep' && !PIN_OPACITY_STEPS.includes(v)) continue
+    if (key === 'toolbarHidden') {
+      const list = idList(v)
+      if (list) settings.toolbarHidden = list.filter((x) => TOOLBAR_ITEMS.includes(x))
+      continue
+    }
+    if (key === 'pinOpacity' && !(typeof v === 'number' && v >= 0.2 && v <= 1)) continue
     if (
       key === 'editorAutoSaveDelayMs' &&
       !(Number.isInteger(v) && v >= EDITOR_AUTOSAVE_MIN_MS && v <= EDITOR_AUTOSAVE_MAX_MS)

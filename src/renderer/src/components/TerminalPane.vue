@@ -15,6 +15,8 @@ import LiveShareReaders from './LiveShareReaders.vue'
 import LiveSharePresence from './LiveSharePresence.vue'
 import { settings, fontStack } from '../settings'
 import { terminalTheme } from '../themes'
+import { glass, withAlpha } from '../windowGlass'
+import { patchWebglBackgrounds } from '../webglGlass'
 
 // Mouse-reporting modes (X10, normal, button, any-event, UTF-8, SGR, urxvt).
 const MOUSE_MODES = [9, 1000, 1002, 1003, 1005, 1006, 1015]
@@ -2346,7 +2348,24 @@ function selectionText() {
 
 // The theme of this pane's terminal, with the cursor's opacity.
 function paneTheme() {
-  return composeTerminalTheme(terminalTheme(settings.theme), settings.cursorOpacity)
+  const theme = composeTerminalTheme(terminalTheme(settings.theme), settings.cursorOpacity)
+  // See-through window (windowGlass.js): the terminal draws no background of
+  // its own, its pane's (faded with the pin's slider) shows through; the text
+  // keeps its colours. The same colour at alpha 0: xterm still judges contrast
+  // against it. Fixed whatever the slider says: a new theme makes xterm draw
+  // all its glyphs again, at each step of the slider that stuttered.
+  return glass.active ? { ...theme, background: withAlpha(theme.background, 0) } : theme
+}
+// The slider moved in a see-through window: the rows are drawn again (no new
+// theme) for what programs colour (webglGlass.js) to take the new opacity; at
+// most once a frame.
+let glassRefresh = 0
+function refreshForGlass() {
+  if (glassRefresh || !term || !webgl) return
+  glassRefresh = requestAnimationFrame(() => {
+    glassRefresh = 0
+    if (term) term.refresh(0, term.rows - 1)
+  })
 }
 
 function copySelection() {
@@ -3463,6 +3482,8 @@ function applyRenderer() {
           }
         })
       term.loadAddon(gl)
+      // See-through window: what programs colour in it fades too (webglGlass.js).
+      if (glass.active) patchWebglBackgrounds(gl)
       webgl = gl
     } catch {
       /* no WebGL: keep the default renderer */
@@ -3556,6 +3577,8 @@ onMounted(() => {
     cursorStyle: settings.cursorStyle,
     scrollback: settings.scrollback,
     allowProposedApi: true,
+    // A see-through window: the terminal's background can fade (set before open).
+    allowTransparency: glass.active,
     windowsPty: windowsPtyOptions(),
     theme,
     ...terminalSettingOptions(settings, theme),
@@ -4193,6 +4216,12 @@ watch(
   () => [settings.theme, settings.cursorOpacity],
   () => {
     if (term) term.options.theme = paneTheme()
+  }
+)
+watch(
+  () => glass.alpha,
+  () => {
+    if (glass.active) refreshForGlass()
   }
 )
 // Weights, line height, scroll speed, contrast, word separators: applied to

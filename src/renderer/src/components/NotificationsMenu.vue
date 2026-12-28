@@ -27,7 +27,7 @@ function openEntry(n) {
   <div ref="root" class="notif-wrap">
     <button
       class="tb-icon"
-      :class="{ on: open }"
+      :class="{ on: open, counted: unreadCount }"
       :title="unreadCount ? t('app.notifications.unread', 'Notifications: {{count}} unread', { count: unreadCount }) : t('app.notifications.title', 'Notifications')"
       :aria-label="t('app.notifications.title', 'Notifications')"
       :aria-expanded="open"
