@@ -177,6 +177,7 @@ import { setNotesDelivery } from './notesDelivery'
 import { unsafeMultilinePaste } from './pasteSafety'
 import { t, intlLocale, currentLocale } from './i18n'
 import { dedupeTeamNumbers } from './teamNumber.js'
+import { localDataDir } from './projectDataDir.js'
 
 const shells = ref([])
 const agents = ref([])
@@ -9446,12 +9447,17 @@ function teamDir(teamId) {
 }
 
 // The folder holding a workspace's .tessel data (team channel, board): its
-// project folder, or for a project on an SSH host a folder on this computer
+// project folder (projectDataDir.js: where its agents started when it has
+// none), or for a project on an SSH host a folder on this computer
 // (src/main/remoteAgent/REMOTE_AGENTS.md), asked of main once and kept.
 const remoteDataDirs = reactive({}) // ssh:// root -> local folder | null
 function wsDataDir(ws) {
   if (!ws) return null
-  if (!ws.remote) return ws.cwd || null
+  if (!ws.remote) {
+    const leaves = []
+    if (!ws.cwd) forEachLeaf(ws.tree, (l) => leaves.push(l))
+    return localDataDir(ws, leaves)
+  }
   const key = remoteRoot(ws.remote.hostId, ws.remote.path)
   if (!(key in remoteDataDirs)) {
     remoteDataDirs[key] = null

@@ -438,6 +438,8 @@ function wakeSandbox(over = {}) {
     wakeLaunchArgs,
     // createLeaf's Claude permission mode (a chat continued in a terminal): none here.
     permissionMode: null,
+    // createLeaf's model and effort asked for the pane (a worker, an automation): none here.
+    launchOptions: undefined,
     // createLeaf's host agent check asked early (an agent started again in
     // place, opts.restart): none here, the launch block asks it itself.
     earlyCommand: null,
