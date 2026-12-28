@@ -40,7 +40,7 @@ import DevUpdateDialog from './components/DevUpdateDialog.vue'
 import UpdateCard from './components/UpdateCard.vue'
 import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
-import { glass, paintGlass } from './windowGlass'
+import { glass, paintGlass, applyGlassAlpha } from './windowGlass'
 import { passesClicks } from './clickThrough'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
@@ -4292,7 +4292,7 @@ function setPinOpacity(percent) {
 }
 // A step of the pinned window's opacity, from click-through's keys (Ctrl+-,
 // Ctrl++, Esc: back to opaque) or Ctrl+wheel: 'less' | 'more' | 'reset'.
-const PIN_OPACITY_STEP = 5
+const PIN_OPACITY_STEP = 10
 function stepPinOpacity(step) {
   if (!settings.alwaysOnTop) return
   if (step === 'reset') setPinOpacity(100)
@@ -4317,25 +4317,59 @@ onBeforeUnmount(() => {
   if (offPinOpacityKey) offPinOpacityKey()
   offPinOpacityKey = null
 })
-watch(
-  () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1),
-  (opacity) => {
-    // A see-through window (Settings > General) fades only its backgrounds,
-    // the text keeps all its opacity (windowGlass.js); otherwise the whole window.
-    if (glass.active) {
-      glass.alpha = opacity
-      paintGlass()
-      opacity = 1
+// The opacity shown glides to the one asked (slider, keys, Ctrl+wheel):
+// OPACITY_EASE of the way at each frame, so a step takes a few frames, without
+// a jump. A see-through window (Settings > General) fades only its backgrounds,
+// the text keeps all its opacity (windowGlass.js, two CSS variables a frame);
+// otherwise the whole window.
+const OPACITY_EASE = 0.35
+let shownOpacity = null
+let opacityFrame = 0
+let glassWindowOpaque = false
+const pinOpacityTarget = () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1)
+function showOpacity(value) {
+  shownOpacity = value
+  if (glass.active) {
+    if (!glassWindowOpaque && window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(1)
+    glassWindowOpaque = true
+    glass.alpha = value
+    applyGlassAlpha()
+  } else if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(value)
+}
+function easeOpacity() {
+  if (shownOpacity === null || typeof requestAnimationFrame !== 'function') {
+    showOpacity(pinOpacityTarget())
+    return
+  }
+  if (opacityFrame) return
+  const frame = () => {
+    const goal = pinOpacityTarget()
+    const next = shownOpacity + (goal - shownOpacity) * OPACITY_EASE
+    if (Math.abs(goal - next) < 0.004) {
+      opacityFrame = 0
+      showOpacity(goal)
+      return
     }
-    if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(opacity)
-  },
-  { immediate: true }
-)
+    showOpacity(next)
+    opacityFrame = requestAnimationFrame(frame)
+  }
+  opacityFrame = requestAnimationFrame(frame)
+}
+watch(pinOpacityTarget, easeOpacity, { immediate: true })
+// The theme's colours read again once it is applied (a palette theme sets
+// them when the page starts).
+onMounted(() => {
+  if (glass.active) paintGlass()
+})
+onBeforeUnmount(() => {
+  if (opacityFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(opacityFrame)
+  opacityFrame = 0
+})
 // Another theme: the faded backgrounds are painted again from its colours.
 watch(
   () => settings.theme,
   () => {
-    if (glass.active && glass.alpha < 1) paintGlass()
+    if (glass.active) paintGlass()
   }
 )
 // Settings > General, "Transparent window": saved for the window's next start.

@@ -306,10 +306,21 @@ watch(
   }
 )
 watch(
-  // The see-through window's opacity too: the editor's backgrounds fade with it.
-  () => [settings.theme, glass.alpha],
+  () => settings.theme,
   () => nextTick(() => requestAnimationFrame(applyTheme))
 )
+// The see-through window's opacity: the editor's backgrounds fade with it,
+// once it rests (the slider animates it; a new Monaco theme each frame would
+// stutter).
+let glassThemeTimer = null
+watch(
+  () => glass.alpha,
+  () => {
+    clearTimeout(glassThemeTimer)
+    glassThemeTimer = setTimeout(applyTheme, 150)
+  }
+)
+onBeforeUnmount(() => clearTimeout(glassThemeTimer))
 watch(
   () => settings.diffSideBySide,
   (v) => diffEditor && diffEditor.updateOptions({ renderSideBySide: !!v })

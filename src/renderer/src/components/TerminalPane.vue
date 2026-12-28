@@ -2349,10 +2349,23 @@ function selectionText() {
 // The theme of this pane's terminal, with the cursor's opacity.
 function paneTheme() {
   const theme = composeTerminalTheme(terminalTheme(settings.theme), settings.cursorOpacity)
-  // See-through window (windowGlass.js): the background fades with the pin's
-  // slider, the text keeps its colours.
-  const background = glass.active && glass.alpha < 1 ? withAlpha(theme.background, glass.alpha) : null
-  return background ? { ...theme, background } : theme
+  // See-through window (windowGlass.js): the terminal draws no background of
+  // its own, its pane's (faded with the pin's slider) shows through; the text
+  // keeps its colours. The same colour at alpha 0: xterm still judges contrast
+  // against it. Fixed whatever the slider says: a new theme makes xterm draw
+  // all its glyphs again, at each step of the slider that stuttered.
+  return glass.active ? { ...theme, background: withAlpha(theme.background, 0) } : theme
+}
+// The slider moved in a see-through window: the rows are drawn again (no new
+// theme) for what programs colour (webglGlass.js) to take the new opacity; at
+// most once a frame.
+let glassRefresh = 0
+function refreshForGlass() {
+  if (glassRefresh || !term || !webgl) return
+  glassRefresh = requestAnimationFrame(() => {
+    glassRefresh = 0
+    if (term) term.refresh(0, term.rows - 1)
+  })
 }
 
 function copySelection() {
@@ -4200,9 +4213,15 @@ watch(isActive, (a) => {
 
 // Live settings. Text metrics changes refit right away.
 watch(
-  () => [settings.theme, settings.cursorOpacity, glass.alpha],
+  () => [settings.theme, settings.cursorOpacity],
   () => {
     if (term) term.options.theme = paneTheme()
+  }
+)
+watch(
+  () => glass.alpha,
+  () => {
+    if (glass.active) refreshForGlass()
   }
 )
 // Weights, line height, scroll speed, contrast, word separators: applied to

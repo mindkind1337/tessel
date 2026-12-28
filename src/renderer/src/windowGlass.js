@@ -1,7 +1,7 @@
 // The see-through window (Settings > General, "Transparent window"): the window
 // is created transparent (main, at its start) and the pin's slider fades only
 // its backgrounds, whatever the theme; the text keeps all its opacity.
-// Terminals read glass.alpha for their own background (TerminalPane).
+// Terminals draw no background of their own then (TerminalPane), their pane does.
 import { reactive } from 'vue'
 
 export const glass = reactive({
@@ -65,9 +65,39 @@ const EDITOR_BAR_COLOR = '#121314'
 // icons and words of the window behind showed between its own buttons.
 const OPAQUE_BARS = '.toolbar'
 
+// A terminal draws no background of its own in a see-through window
+// (TerminalPane): its pane's stands for the three it had, the pane's, xterm's
+// viewport's and its WebGL canvas's, each at the slider's opacity. So it looks
+// the same, and the slider never has to give the terminals a new theme.
+const TERMINAL_PANES = '.pane:not(.editor-pane):not(.browser-pane)'
+export function terminalCoverage(alpha) {
+  const a = Math.min(1, Math.max(0, Number(alpha)))
+  return 1 - (1 - a) ** 3
+}
+
 const STYLE_ID = 'tessel-glass'
 
-// Paints the backgrounds at glass.alpha over the current theme's colours; call
+// The opacity now, as the style uses it: --glass-a for the backgrounds,
+// --glass-a3 for the terminals'. Only these change while the slider moves (a
+// frame of its animation each time), not the theme's colours.
+export function applyGlassAlpha(doc = document) {
+  const root = doc.documentElement
+  const a = glass.active ? Math.min(1, Math.max(0, Number(glass.alpha))) : 1
+  if (!(a < 1)) {
+    root.classList.remove('glass')
+    return
+  }
+  const el = doc.getElementById(STYLE_ID)
+  if (!el || !el.textContent) {
+    paintGlass(doc)
+    return
+  }
+  root.style.setProperty('--glass-a', String(Math.round(a * 1000) / 1000))
+  root.style.setProperty('--glass-a3', String(Math.round(terminalCoverage(a) * 1000) / 1000))
+  root.classList.add('glass')
+}
+
+// Paints the backgrounds over the current theme's colours, at --glass-a; call
 // it again after a theme change. One style element with !important rules, so
 // the theme's own variables (inline ones of a palette theme too) stay as they
 // are underneath and come back whole at full opacity.
@@ -76,15 +106,10 @@ export function paintGlass(doc = document) {
   let el = doc.getElementById(STYLE_ID)
   // Read the theme's own colours, not the faded ones.
   root.classList.remove('glass')
-  const a = glass.active ? Math.min(1, Math.max(0, Number(glass.alpha))) : 1
-  if (!(a < 1)) {
-    if (el) el.textContent = ''
-    return
-  }
   const cs = doc.defaultView.getComputedStyle(root)
   const decls = []
   for (const name of GLASS_VARS) {
-    const value = withAlpha(cs.getPropertyValue(name), a)
+    const value = withAlpha(cs.getPropertyValue(name), 'var(--glass-a)')
     if (value) decls.push(`${name}: ${value} !important;`) // i18n-ignore
   }
   if (!el) {
@@ -94,7 +119,9 @@ export function paintGlass(doc = document) {
   }
   const chrome = cs.getPropertyValue('--chrome').trim()
   const solid = chrome ? ` :root.glass ${OPAQUE_BARS} { background: ${chrome} !important; }` : '' // i18n-ignore
+  const term = withAlpha(cs.getPropertyValue('--term'), 'var(--glass-a3)')
+  const panes = term ? ` :root.glass ${TERMINAL_PANES} { background: ${term} !important; }` : '' // i18n-ignore
   const bars = EDITOR_BARS.split(', ').map((s) => `:root.glass ${s}`).join(', ') // i18n-ignore
-  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, a)} !important; }${solid}` // i18n-ignore
-  root.classList.add('glass')
+  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, 'var(--glass-a)')} !important; }${solid}${panes}` // i18n-ignore
+  applyGlassAlpha(doc)
 }

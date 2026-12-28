@@ -2,7 +2,7 @@
 // to the pin slider's opacity, over whatever theme is on, and come back whole at
 // full opacity; text colours are never touched.
 import { describe, it, expect, beforeEach } from 'vitest'
-import { glass, withAlpha, paintGlass, GLASS_VARS, hexAlpha, glassEditorColours } from '../windowGlass'
+import { glass, withAlpha, paintGlass, applyGlassAlpha, terminalCoverage, GLASS_VARS, hexAlpha, glassEditorColours } from '../windowGlass'
 
 describe('the code editor in a see-through window', () => {
   it("#RRGGBB at an opacity, as Monaco takes it; anything else as it is", () => {
@@ -45,8 +45,10 @@ describe('withAlpha', () => {
 describe('paintGlass', () => {
   const root = () => document.documentElement
   const sheet = () => document.getElementById('tessel-glass')
+  const a = () => root().style.getPropertyValue('--glass-a')
+  const a3 = () => root().style.getPropertyValue('--glass-a3')
   beforeEach(() => {
-    for (const name of GLASS_VARS) root().style.removeProperty(name)
+    for (const name of [...GLASS_VARS, '--glass-a', '--glass-a3']) root().style.removeProperty(name)
     root().style.setProperty('--chrome', '#101216')
     root().style.setProperty('--term', '#15171c')
     root().style.setProperty('--text', '#d6d9df')
@@ -56,40 +58,66 @@ describe('paintGlass', () => {
     glass.alpha = 1
   })
 
-  it('fades the backgrounds only, over the theme, without changing the theme itself', () => {
+  it('fades the backgrounds only, over the theme, through one variable, without changing the theme itself', () => {
     glass.alpha = 0.4
     paintGlass()
     expect(root().classList.contains('glass')).toBe(true)
     const css = sheet().textContent
-    expect(css).toContain('--chrome: rgba(16, 18, 22, 0.4) !important;')
-    expect(css).toContain('--term: rgba(21, 23, 28, 0.4) !important;')
+    expect(css).toContain('--chrome: rgba(16, 18, 22, var(--glass-a)) !important;')
+    expect(a()).toBe('0.4')
     // Text colours are not faded; the theme's own values stay underneath.
     expect(css).not.toContain('--text')
     expect(root().style.getPropertyValue('--chrome')).toBe('#101216')
     // The code editor's own bars (one colour of their own) fade too.
-    expect(css).toContain(':root.glass .ed-titlebar, :root.glass .ed-bar, :root.glass .ed-stack { background: rgba(18, 19, 20, 0.4) !important; }')
+    expect(css).toContain(':root.glass .ed-titlebar, :root.glass .ed-bar, :root.glass .ed-stack { background: rgba(18, 19, 20, var(--glass-a)) !important; }')
   })
 
   it("Tessel's top bar stays opaque, in the theme's colour: the window behind never shows between its buttons", () => {
     glass.alpha = 0.2
     paintGlass()
+    expect(sheet().textContent).toContain(':root.glass .toolbar { background: #101216 !important; }')
+  })
+
+  it("a terminal pane's background stands for the three layers a terminal had: it looks the same, the terminal draws none", () => {
+    expect(terminalCoverage(0.2)).toBeCloseTo(0.488, 3)
+    expect(terminalCoverage(1)).toBe(1)
+    expect(terminalCoverage(0)).toBe(0)
+    glass.alpha = 0.2
+    paintGlass()
+    expect(sheet().textContent).toContain(':root.glass .pane:not(.editor-pane):not(.browser-pane) { background: rgba(21, 23, 28, var(--glass-a3)) !important; }')
+    expect(a3()).toBe('0.488')
+  })
+
+  it('moving the slider only sets the opacity variables: the theme is not read nor the style written again', () => {
+    glass.alpha = 0.5
+    paintGlass()
     const css = sheet().textContent
-    expect(css).toContain(':root.glass .toolbar { background: #101216 !important; }')
-    // Everything else under --chrome still fades.
-    expect(css).toContain('--chrome: rgba(16, 18, 22, 0.2) !important;')
+    root().style.setProperty('--chrome', '#ffffff')
+    glass.alpha = 0.3
+    applyGlassAlpha()
+    expect(sheet().textContent).toBe(css)
+    expect(a()).toBe('0.3')
+    expect(a3()).toBe('0.657')
+    expect(root().classList.contains('glass')).toBe(true)
   })
 
   it('full opacity, or a window not made see-through: nothing faded', () => {
     glass.alpha = 0.5
     paintGlass()
     glass.alpha = 1
-    paintGlass()
+    applyGlassAlpha()
     expect(root().classList.contains('glass')).toBe(false)
-    expect(sheet().textContent).toBe('')
     glass.active = false
     glass.alpha = 0.3
-    paintGlass()
+    applyGlassAlpha()
     expect(root().classList.contains('glass')).toBe(false)
+  })
+
+  it('no style yet (the first step below full opacity): painted then', () => {
+    glass.alpha = 0.6
+    applyGlassAlpha()
+    expect(sheet().textContent).toContain('--chrome: rgba(16, 18, 22, var(--glass-a)) !important;')
+    expect(a()).toBe('0.6')
   })
 
   it('another theme: painted again from its colours, not from the faded ones', () => {
@@ -97,7 +125,7 @@ describe('paintGlass', () => {
     paintGlass()
     root().style.setProperty('--chrome', '#161917')
     paintGlass()
-    expect(sheet().textContent).toContain('--chrome: rgba(22, 25, 23, 0.5) !important;')
+    expect(sheet().textContent).toContain('--chrome: rgba(22, 25, 23, var(--glass-a)) !important;')
     expect(document.querySelectorAll('#tessel-glass')).toHaveLength(1)
   })
 })
