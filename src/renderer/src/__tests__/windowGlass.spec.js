@@ -120,6 +120,14 @@ describe('paintGlass', () => {
     expect(a()).toBe('0.6')
   })
 
+  it("a terminal's chat view: its pane's background shows through it, as through the terminal, and the terminal under it is hidden", () => {
+    glass.alpha = 0.5
+    paintGlass()
+    const css = sheet().textContent
+    expect(css).toContain(':root.glass .term-transcript { background: transparent !important; }')
+    expect(css).toContain(':root.glass .pane.term-chat-shown > .term-host { visibility: hidden; }')
+  })
+
   it('the browser glides the backgrounds (weightless, not on menu items, options or tabs)', () => {
     glass.alpha = 0.5
     paintGlass()
