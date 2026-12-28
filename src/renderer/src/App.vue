@@ -144,7 +144,7 @@ import { prefetchAttaches, terminalLeafIds } from './restoreAttach'
 import { afterStartup, startupBegins, startupFinished } from './startupIdle'
 import { paneOpenLine } from '../../shared/paneTiming'
 import { tasks as boardTasks, setTasks, updateTask, removeTask, addTask, deletedTaskIds, addDeletedTasks, takeDeletedToPurge, cardOnBoard, beginBoardLoad, endBoardLoad, watchBoard } from './taskBoardStore'
-import { toolbarFitLevel } from './toolbarFit'
+import { toolbarFitPlan } from './toolbarFit'
 import { usageScopeEntries, usageScopeRoots, rememberUsageCopies, loadUsageCopies, saveUsageCopies } from './usageStats'
 import { createSaveScheduler } from './saveScheduler'
 import { taskHistory, historyVersion, createHistorySync, setTaskHistory, backfillHistory, setHistoryDescriber } from './taskHistory'
@@ -1359,6 +1359,7 @@ function fitToolbar() {
   if (!bar || !left || !right) return
   const was = toolbarTight.value
   bar.classList.remove('tb-tight-1', 'tb-tight-2')
+  bar.dataset.over = '0'
   // The left group whole: in a narrow window it may shrink (style.css, a long
   // workspace name gives way), and with everything shown for this read the
   // right group squeezed it to nothing; measured at 0 px, the toolbar never
@@ -1367,22 +1368,26 @@ function fitToolbar() {
   left.style.flexShrink = '0'
   const style = getComputedStyle(bar)
   const avail = bar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - 2 * (parseFloat(style.gap) || 0)
-  let secondary = 0
-  for (const el of right.querySelectorAll('.tb-secondary, .toolbar-sep')) secondary += el.getBoundingClientRect().width + 2
+  // The separators, then each secondary button in order (toolbarFitPlan
+  // hides only as many of the last ones as the room asks).
+  let seps = 0
+  for (const el of right.querySelectorAll('.toolbar-sep')) seps += el.getBoundingClientRect().width + 2
+  const secondaries = Array.from(right.querySelectorAll(':scope > .tb-secondary'), (el) => el.getBoundingClientRect().width + 2)
   const more = right.querySelector('.tb-more')
-  const version = left.querySelector('.brand-version')
-  const level = toolbarFitLevel({
+  const plan = toolbarFitPlan({
     avail,
     left: left.getBoundingClientRect().width,
     right: right.getBoundingClientRect().width,
-    secondary,
-    more: more ? Math.max(28, more.getBoundingClientRect().width) : 28,
-    version: version ? version.getBoundingClientRect().width : 0
+    seps,
+    secondaries,
+    more: more ? Math.max(28, more.getBoundingClientRect().width) : 28
   })
   left.style.flexShrink = leftShrink
   if (was >= 1) bar.classList.add('tb-tight-1')
   if (was >= 2) bar.classList.add('tb-tight-2')
-  if (level !== was) toolbarTight.value = level
+  // style.css: the last `over` secondary buttons hidden (data-over).
+  bar.dataset.over = String(plan.over)
+  if (plan.level !== was) toolbarTight.value = plan.level
 }
 onMounted(() => {
   if (typeof ResizeObserver !== 'function') return

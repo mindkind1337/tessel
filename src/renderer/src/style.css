@@ -5506,10 +5506,12 @@ body.pane-dragging * {
 
 /* A tight toolbar (App.vue fitToolbar, from the room it measures; not the
    window's width: the dev chips, the update pill and the Live Share pill
-   come and go): tb-tight-1 puts the secondary buttons (Live Share, issues,
-   broadcast, layout, floating terminal, the two panels) under one "more"
-   button; tb-tight-2 also drops the brand's version and the command box's
-   words (its icon stays). Nothing overlaps the version or the window's own
+   come and go): tb-tight-1 drops the separators, then only as many of the
+   secondary buttons (Live Share, issues, broadcast, layout, floating
+   terminal, the two panels) as the room asks, from the last one, under one
+   "more" button (data-over: how many); tb-tight-2 puts them all there and
+   also drops the brand's version and the command box's words (its icon
+   stays). Nothing overlaps the version or the window's own
    buttons. */
 .toolbar .tb-more {
   display: none;
@@ -5517,10 +5519,25 @@ body.pane-dragging * {
 .menu-check {
   color: var(--accent);
 }
-.toolbar.tb-tight-1 .tb-secondary {
+.toolbar.tb-tight-1[data-over='1'] .tb-secondary:nth-last-child(-n + 1 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='2'] .tb-secondary:nth-last-child(-n + 2 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='3'] .tb-secondary:nth-last-child(-n + 3 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='4'] .tb-secondary:nth-last-child(-n + 4 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='5'] .tb-secondary:nth-last-child(-n + 5 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='6'] .tb-secondary:nth-last-child(-n + 6 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='7'] .tb-secondary:nth-last-child(-n + 7 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='8'] .tb-secondary:nth-last-child(-n + 8 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='9'] .tb-secondary:nth-last-child(-n + 9 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='10'] .tb-secondary:nth-last-child(-n + 10 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='11'] .tb-secondary:nth-last-child(-n + 11 of .tb-secondary),
+.toolbar.tb-tight-1[data-over='12'] .tb-secondary:nth-last-child(-n + 12 of .tb-secondary) {
   display: none !important;
 }
-.toolbar.tb-tight-1 .tb-more {
+.toolbar.tb-tight-2 .tb-secondary {
+  display: none !important;
+}
+.toolbar.tb-tight-1:not([data-over='0']) .tb-more,
+.toolbar.tb-tight-2 .tb-more {
   display: inline-flex;
 }
 .toolbar.tb-tight-1 .toolbar-sep {

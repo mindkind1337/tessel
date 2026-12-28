@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
-import { toolbarFitLevel } from '../toolbarFit'
+import { toolbarFitPlan } from '../toolbarFit'
 
 const app = fs.readFileSync(path.join(__dirname, '..', 'App.vue'), 'utf8')
 
@@ -22,7 +22,7 @@ const box = (width) => ({ getBoundingClientRect: () => ({ width }) })
 // free to shrink, measures 0 px while the right group shows everything.
 function load({ leftNeeds = 190 } = {}) {
   const classes = new Set(['tb-tight-1'])
-  const bar = { clientWidth: 640, classList: { remove: (...c) => c.forEach((x) => classes.delete(x)), add: (c) => classes.add(c) } }
+  const bar = { clientWidth: 640, dataset: { over: '7' }, classList: { remove: (...c) => c.forEach((x) => classes.delete(x)), add: (c) => classes.add(c) } }
   const left = {
     style: { flexShrink: '' },
     getBoundingClientRect: () => ({ width: left.style.flexShrink === '0' ? leftNeeds : 0 }),
@@ -30,7 +30,7 @@ function load({ leftNeeds = 190 } = {}) {
   }
   const right = {
     getBoundingClientRect: () => ({ width: 556 }),
-    querySelectorAll: () => [box(224)],
+    querySelectorAll: (selector) => (selector.includes('toolbar-sep') ? [box(13), box(13)] : Array.from({ length: 7 }, () => box(30))),
     querySelector: () => box(0)
   }
   const ctx = {
@@ -38,12 +38,12 @@ function load({ leftNeeds = 190 } = {}) {
     tbLeftEl: { value: left },
     tbRightEl: { value: right },
     toolbarTight: { value: 1 },
-    toolbarFitLevel,
+    toolbarFitPlan,
     getComputedStyle: () => ({ paddingLeft: '10px', paddingRight: '150px', gap: '6px' })
   }
   vm.createContext(ctx)
   vm.runInContext(fitToolbarSource(), ctx)
-  return { ctx, left, classes }
+  return { ctx, left, classes, bar }
 }
 
 describe('fitting the toolbar: the left group measured whole', () => {
@@ -62,6 +62,23 @@ describe('fitting the toolbar: the left group measured whole', () => {
   })
 })
 
+describe('fitting the toolbar: one button at a time', () => {
+  it('only as many of the last secondary buttons as the room asks go under "more" (data-over)', () => {
+    // 468 px of room; 40 + (556 - 30 separators) + 60 does not fit; six buttons out: 40 + 364 + 60 = 464.
+    const { ctx, bar } = load({ leftNeeds: 40 })
+    ctx.fitToolbar()
+    expect(bar.dataset.over).toBe('6')
+  })
+
+  it('every button shown for the read, whatever was hidden before', () => {
+    const { ctx, bar } = load({ leftNeeds: 40 })
+    const seen = []
+    ctx.tbRightEl.value.getBoundingClientRect = () => (seen.push(bar.dataset.over), { width: 556 })
+    ctx.fitToolbar()
+    expect(seen).toEqual(['0'])
+  })
+})
+
 describe('the right group: what style.css must keep', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n')
   const rule = (selector) => {
@@ -69,6 +86,14 @@ describe('the right group: what style.css must keep', () => {
     if (start < 0) throw new Error(`style.css changed: ${selector}`)
     return css.slice(start, css.indexOf('\n}', start))
   }
+
+  it('short of room only the last buttons hide, as many as data-over says; "more" only when one is hidden', () => {
+    expect(css).toContain(".toolbar.tb-tight-1[data-over='1'] .tb-secondary:nth-last-child(-n + 1 of .tb-secondary),")
+    expect(css).toContain(".toolbar.tb-tight-1[data-over='7'] .tb-secondary:nth-last-child(-n + 7 of .tb-secondary),")
+    expect(css).not.toMatch(/\n\.toolbar\.tb-tight-1 \.tb-secondary \{/)
+    expect(rule(".toolbar.tb-tight-1:not([data-over='0']) .tb-more,\n.toolbar.tb-tight-2 .tb-more")).toContain('display: inline-flex;')
+    expect(rule('.toolbar.tb-tight-2 .tb-secondary')).toContain('display: none !important;')
+  })
 
   it('a separator has its room inside its width: fitToolbar counts widths, a margin would be missed', () => {
     expect(rule('.toolbar-sep')).toMatch(/width: 13px;/)
