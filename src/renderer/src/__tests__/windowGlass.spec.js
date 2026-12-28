@@ -120,6 +120,32 @@ describe('paintGlass', () => {
     expect(a()).toBe('0.6')
   })
 
+  it('the browser glides the backgrounds (weightless, not on menu items, options or tabs)', () => {
+    glass.alpha = 0.5
+    paintGlass()
+    expect(sheet().textContent).toContain(":where(:root.glass *:not([role='menuitem'], [role='option'], [role='tab'])) { transition: background-color 0.14s ease-out; }")
+  })
+
+  it('the class is set only when it changes: the built-in browser re-measures its pages on every class write', async () => {
+    glass.alpha = 0.5
+    paintGlass()
+    const writes = []
+    const watch = new MutationObserver((list) => writes.push(...list))
+    watch.observe(root(), { attributes: true, attributeFilter: ['class'] })
+    for (const value of [0.45, 0.4, 0.35]) {
+      glass.alpha = value
+      applyGlassAlpha()
+    }
+    await Promise.resolve()
+    expect(writes).toHaveLength(0)
+    glass.alpha = 1
+    applyGlassAlpha()
+    applyGlassAlpha()
+    await Promise.resolve()
+    expect(writes).toHaveLength(1)
+    watch.disconnect()
+  })
+
   it('another theme: painted again from its colours, not from the faded ones', () => {
     glass.alpha = 0.5
     paintGlass()

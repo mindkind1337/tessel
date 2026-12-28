@@ -4319,9 +4319,9 @@ onBeforeUnmount(() => {
 })
 // The opacity shown glides to the one asked (slider, keys, Ctrl+wheel):
 // OPACITY_EASE of the way at each frame, so a step takes a few frames, without
-// a jump. A see-through window (Settings > General) fades only its backgrounds,
-// the text keeps all its opacity (windowGlass.js, two CSS variables a frame);
-// otherwise the whole window.
+// a jump (the whole window's opacity, cheap at every frame). A see-through
+// window (Settings > General) fades only its backgrounds, the text keeps all
+// its opacity (windowGlass.js: two CSS variables, and the browser glides).
 const OPACITY_EASE = 0.35
 let shownOpacity = null
 let opacityFrame = 0
@@ -4342,6 +4342,16 @@ function easeOpacity() {
     return
   }
   if (opacityFrame) return
+  // A see-through window: every change restyles the whole page (some 120 ms
+  // here), so one change per frame at most, the latest asked; the glide is the
+  // browser's (a transition on the backgrounds, windowGlass.js).
+  if (glass.active) {
+    opacityFrame = requestAnimationFrame(() => {
+      opacityFrame = 0
+      showOpacity(pinOpacityTarget())
+    })
+    return
+  }
   const frame = () => {
     const goal = pinOpacityTarget()
     const next = shownOpacity + (goal - shownOpacity) * OPACITY_EASE

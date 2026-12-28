@@ -129,20 +129,19 @@ describe("the toolbar's pin", () => {
     expect(glass.alpha).toBe(1)
   })
 
-  it('a change of opacity glides there in a few frames, no jump; a new target meanwhile is followed by the same glide', async () => {
+  it('the whole window: a change of opacity glides there in a few frames, no jump; a new target meanwhile is followed', async () => {
     const frames = []
     const run = () => frames.splice(0).forEach((fn) => fn())
-    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.2, theme: 'classic', glassWindow: true })
-    const { ctx, glass, applyGlassAlpha } = load(state, { glassActive: true, frames })
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.2, theme: 'classic', glassWindow: false })
+    const { ctx, setWindowOpacity } = load(state, { frames })
     // At launch: shown at once.
-    expect(glass.alpha).toBe(0.2)
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.2)
     ctx.setPinOpacity(60)
     await nextTick()
-    expect(glass.alpha).toBe(0.2)
     const seen = []
     for (let i = 0; i < 40 && frames.length; i++) {
       run()
-      seen.push(glass.alpha)
+      seen.push(setWindowOpacity.mock.calls.at(-1)[0])
     }
     // Every frame a bit closer, never past it, and there in well under 20 frames.
     expect(seen.length).toBeGreaterThan(3)
@@ -150,8 +149,6 @@ describe("the toolbar's pin", () => {
     for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1])
     expect(seen.at(-1)).toBe(0.6)
     expect(seen.every((a) => a <= 0.6)).toBe(true)
-    // Each frame only sets the opacity variables (applyGlassAlpha), never the theme again.
-    expect(applyGlassAlpha.mock.calls.length).toBeGreaterThanOrEqual(seen.length)
     // A new target halfway: one glide, toward the new value.
     ctx.setPinOpacity(20)
     await nextTick()
@@ -159,7 +156,28 @@ describe("the toolbar's pin", () => {
     ctx.setPinOpacity(100)
     await nextTick()
     for (let i = 0; i < 40 && frames.length; i++) run()
-    expect(glass.alpha).toBe(1)
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
+    expect(frames).toHaveLength(0)
+  })
+
+  it('a see-through window: one change a frame at most, the latest asked (the browser glides it); never a frame per step of a glide', async () => {
+    const frames = []
+    const run = () => frames.splice(0).forEach((fn) => fn())
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.2, theme: 'classic', glassWindow: true })
+    const { ctx, glass, applyGlassAlpha } = load(state, { glassActive: true, frames })
+    expect(glass.alpha).toBe(0.2)
+    applyGlassAlpha.mockClear()
+    // Three notches before the next frame: one change, to the last value.
+    ctx.setPinOpacity(30)
+    await nextTick()
+    ctx.setPinOpacity(40)
+    await nextTick()
+    ctx.setPinOpacity(50)
+    await nextTick()
+    expect(frames).toHaveLength(1)
+    run()
+    expect(glass.alpha).toBe(0.5)
+    expect(applyGlassAlpha).toHaveBeenCalledTimes(1)
     expect(frames).toHaveLength(0)
   })
 

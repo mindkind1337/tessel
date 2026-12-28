@@ -75,6 +75,12 @@ export function terminalCoverage(alpha) {
   return 1 - (1 - a) ** 3
 }
 
+// The opacity glides (the browser animates each background from one opacity to
+// the next: cheap, where a style change a frame would restyle the whole page
+// each time). Not where a highlight moves with the keyboard (menus, lists,
+// tabs); weightless (:where), so anything with a transition of its own keeps it.
+const GLIDE = ":where(:root.glass *:not([role='menuitem'], [role='option'], [role='tab'])) { transition: background-color 0.14s ease-out; }"
+
 const STYLE_ID = 'tessel-glass'
 
 // The opacity now, as the style uses it: --glass-a for the backgrounds,
@@ -83,8 +89,11 @@ const STYLE_ID = 'tessel-glass'
 export function applyGlassAlpha(doc = document) {
   const root = doc.documentElement
   const a = glass.active ? Math.min(1, Math.max(0, Number(glass.alpha))) : 1
+  // The class only when it changes: re-setting it still rewrites the attribute,
+  // and the built-in browser watches its pages' ancestors' classes (pageHost.js:
+  // it measures them again, a whole style and layout each time).
   if (!(a < 1)) {
-    root.classList.remove('glass')
+    if (root.classList.contains('glass')) root.classList.remove('glass')
     return
   }
   const el = doc.getElementById(STYLE_ID)
@@ -94,7 +103,7 @@ export function applyGlassAlpha(doc = document) {
   }
   root.style.setProperty('--glass-a', String(Math.round(a * 1000) / 1000))
   root.style.setProperty('--glass-a3', String(Math.round(terminalCoverage(a) * 1000) / 1000))
-  root.classList.add('glass')
+  if (!root.classList.contains('glass')) root.classList.add('glass')
 }
 
 // Paints the backgrounds over the current theme's colours, at --glass-a; call
@@ -122,6 +131,6 @@ export function paintGlass(doc = document) {
   const term = withAlpha(cs.getPropertyValue('--term'), 'var(--glass-a3)')
   const panes = term ? ` :root.glass ${TERMINAL_PANES} { background: ${term} !important; }` : '' // i18n-ignore
   const bars = EDITOR_BARS.split(', ').map((s) => `:root.glass ${s}`).join(', ') // i18n-ignore
-  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, 'var(--glass-a)')} !important; }${solid}${panes}` // i18n-ignore
+  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, 'var(--glass-a)')} !important; }${solid}${panes} ${GLIDE}` // i18n-ignore
   applyGlassAlpha(doc)
 }
