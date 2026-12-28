@@ -221,3 +221,13 @@ describe.skipIf(!gitSh())('session against a POSIX shell (fake ssh)', () => {
     }
   }, 30000)
 })
+
+describe("the host's functions", () => {
+  // A second one of the same name silently replaces the first: a looser __t_real once took the
+  // place of the one that keeps a path inside its project.
+  it('each has its own name', () => {
+    const names = [...prelude('0'.repeat(32)).matchAll(/^(__t_\w+)\(\)/gm)].map((m) => m[1])
+    expect(names.length).toBeGreaterThan(50)
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([])
+  })
+})

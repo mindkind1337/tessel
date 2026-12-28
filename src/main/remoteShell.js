@@ -1011,7 +1011,7 @@ __t_which() {
   set +f
   [ -n "$__w" ]
 }
-__t_real() {
+__t_cmdfile() {
   __rr=$(readlink -f "$1" 2>/dev/null) || __rr=
   case $__rr in /*) printf '%s\\n' "$__rr"; return 0 ;; esac
   __rl=$(readlink "$1" 2>/dev/null) || __rl=
@@ -1083,7 +1083,7 @@ __t_agents() {
   for __a in claude codex; do
     case $__a in claude) __p=$__cl; __k='@anthropic-ai/claude-code' ;; *) __p=$__cx; __k='@openai/codex' ;; esac
     [ -n "$__p" ] || continue
-    __r=$(__t_real "$__p") || __r=
+    __r=$(__t_cmdfile "$__p") || __r=
     case $__r in /*) ;; *) continue ;; esac
     __iw=-; __in=-; __pd=
     case $__r in

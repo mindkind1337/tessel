@@ -11,9 +11,14 @@ import { mergeSavedActivity, parseActivityLines } from '../../shared/activity'
 
 let dir
 beforeEach(() => {
+  // Its events are of October 2026: without a clock of its own, they grow too old to be kept.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 20, 12) })
   dir = fs.mkdtempSync(join(os.tmpdir(), 'tessel-actarch-'))
 })
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.useRealTimers()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
 
 const DAY = 86400000
 const ev = (t, n) => ({ t, type: 'task', action: 'x', n })
