@@ -183,12 +183,18 @@ describe("the toolbar's pin", () => {
     expect(frames).toHaveLength(0)
   })
 
-  it('the transparent window setting is passed on for the next start', async () => {
+  it('the first pin has the window made see-through from the next start, so its top bar never fades', async () => {
     const state = reactive({ alwaysOnTop: false, pinOpacity: 1, theme: 'classic', glassWindow: false })
     const { setWindowGlass } = load(state)
-    state.glassWindow = true
+    expect(setWindowGlass).not.toHaveBeenCalled()
+    state.alwaysOnTop = true
     await nextTick()
     expect(setWindowGlass).toHaveBeenLastCalledWith(true)
+    // Unpinned: kept, so the next pin is right at once.
+    state.alwaysOnTop = false
+    await nextTick()
+    expect(state.glassWindow).toBe(true)
+    expect(setWindowGlass).toHaveBeenCalledTimes(1)
     expect(settings.glassWindow).toBe(false) // off by default
   })
 

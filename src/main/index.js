@@ -135,6 +135,7 @@ import { createPasteImages, isImageFile, PASTE_LIMITS, pngSize } from './liveSha
 import { listProcesses, treeOf, waitForExit, killPids, listProcessNames, runningWork, stopProcessSnapshots, pidRunning } from './processTree'
 import { pipeName, trimBuffer } from './ptyProtocol'
 import { createUpdater } from './updater'
+import { createInstallCount } from './installCount'
 import { createDevUpdate, devRestartCommand } from './devUpdate'
 import { buildBackup, inspectBackup, stageImport, hasPendingImport, applyPendingImport, layoutHeld, releaseLayoutHeld } from './settingsBackup'
 import { createAgentUpdates } from './agentUpdates'
@@ -5874,6 +5875,13 @@ function updateNoteFile() {
   return join(app.getPath('userData'), 'update-installed.json')
 }
 
+// Told once a day that this copy was opened (installCount.js): the installed app only.
+const installCount = createInstallCount({
+  dir: app.getPath('userData'),
+  version: app.getVersion(),
+  available: app.isPackaged && process.platform === 'win32' && !process.env.TESSEL_USER_DATA,
+  log: (text) => log.warn('update', text)
+})
 const updater = createUpdater({
   log,
   send,
@@ -5993,6 +6001,9 @@ ipcMain.handle('backup:apply', (event, { token, categories } = {}) => {
   }
 })
 ipcMain.handle('devUpdate:apply', (event) => (fromMainWindow(event) ? devUpdate.apply() : { ok: false, reason: 'refused' }))
+ipcMain.handle('installCount:view', () => installCount.view())
+ipcMain.handle('installCount:told', (event) => (fromMainWindow(event) ? installCount.told() : installCount.view()))
+ipcMain.handle('installCount:set', (event, on) => (fromMainWindow(event) ? installCount.set(on) : installCount.view()))
 ipcMain.handle('update:status', () => updater.status)
 ipcMain.handle('update:check', () => updater.check())
 ipcMain.handle('update:install', () => updater.install())
@@ -6792,6 +6803,7 @@ Promise.all([acquireInstanceLock(), app.whenReady()]).then(([gotInstanceLock]) =
   ensureDevShortcut()
   createWindow()
   updater.start()
+  installCount.start()
   devUpdate.start()
   // The tessel command's pipe; a registered command follows this Tessel.
   if (process.platform === 'win32') {

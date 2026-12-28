@@ -67,6 +67,12 @@ function openTroubleshooting() {
   go('general')
   nextTick(() => document.querySelector('.set-page[data-page="general"] [data-group="troubleshooting"]')?.scrollIntoView?.({ block: 'start' }))
 }
+// The daily count of installations (main's installCount.js): the installed app only.
+const count = ref(null)
+window.shellApi?.installCount?.view().then((s) => (count.value = s))
+async function setCount(on) {
+  count.value = await window.shellApi.installCount.set(on)
+}
 async function openLink(url) {
   try {
     await window.shellApi?.openExternal?.(url)
@@ -127,6 +133,25 @@ async function openLink(url) {
           </div>
           <button type="button" class="exit-btn about-link" data-test="update-notes" @click="openLink(notesUrl)">
             {{ t('settings.updates.releaseNotes', 'Release notes') }}<ExternalLink :size="12" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="count && count.available" class="set-group" data-test="install-count">
+      <h3 class="set-group-title">{{ t('settings.updates.privacyGroup', 'Privacy') }}</h3>
+      <div class="set-card">
+        <label class="set-row">
+          <div class="set-label">
+            {{ t('settings.updates.count', 'Count this installation') }}
+            <span class="set-hint">{{ t('settings.updates.countHint', 'Once a day, Tessel sends a random number, its version and Windows 10 or 11. No name, account, project or file. Turned off, the number is erased here and on the server.') }}</span>
+          </div>
+          <input :checked="count.on" type="checkbox" class="set-switch" @change="setCount($event.target.checked)" />
+        </label>
+        <div class="set-row">
+          <div class="set-label">{{ t('settings.updates.privacy', 'Privacy policy') }}</div>
+          <button type="button" class="exit-btn about-link" @click="openLink('https://tesselcode.com/privacy')">
+            {{ t('settings.updates.view', 'View') }}<ExternalLink :size="12" aria-hidden="true" />
           </button>
         </div>
       </div>

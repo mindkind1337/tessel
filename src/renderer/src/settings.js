@@ -137,7 +137,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // While pinned, how opaque the whole window is (0.2..1, the slider beside the
   // pin): see what is behind Tessel and still read its terminals. 1 = opaque.
   pinOpacity: 1,
-  // The window is created see-through (next start): the pin's slider then
+  // Set by the first pin: the window is created see-through (next start): the pin's slider then
   // fades only the backgrounds, the text keeps all its opacity (windowGlass.js).
   glassWindow: false,
   // How much one step changes that opacity (Ctrl+wheel, click-through's keys), in %.

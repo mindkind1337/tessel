@@ -4119,6 +4119,21 @@ async function installUpdate() {
   }
 }
 
+// Before the first count of this installation (main's installCount.js), once.
+async function tellInstallCount() {
+  const api = window.shellApi.installCount
+  const state = api && (await api.view())
+  if (!state || !state.available || !state.on || state.told) return
+  showToast(t('app.installCount.notice', 'Tessel now counts its installations: once a day it sends a random number, its version and that of Windows. No name, project or file.'), {
+    timeout: 30000,
+    actions: [
+      { label: t('app.installCount.turnOff', 'Turn off'), run: () => api.set(false) },
+      { label: t('app.installCount.ok', 'OK'), run: () => {} }
+    ]
+  })
+  await api.told()
+}
+
 async function initUpdates() {
   const api = window.shellApi.update
   if (!api) return
@@ -4345,6 +4360,8 @@ watch(
   () => settings.alwaysOnTop,
   (on) => {
     if (window.shellApi.setAlwaysOnTop) window.shellApi.setAlwaysOnTop(!!on)
+    // Made see-through from the next start: its top bar then never fades.
+    if (on) settings.glassWindow = true
   },
   { immediate: true }
 )
@@ -4390,7 +4407,7 @@ onBeforeUnmount(() => {
 // The opacity shown glides to the one asked (slider, keys, Ctrl+wheel):
 // OPACITY_EASE of the way at each frame, so a step takes a few frames, without
 // a jump (the whole window's opacity, cheap at every frame). A see-through
-// window (Settings > Accessories) fades only its backgrounds, the text keeps all
+// window (windowGlass.js) fades only its backgrounds, the text keeps all
 // its opacity (windowGlass.js: two CSS variables, and the browser glides).
 const OPACITY_EASE = 0.35
 let shownOpacity = null
@@ -4452,12 +4469,14 @@ watch(
     if (glass.active) paintGlass()
   }
 )
-// Settings > Accessories, "Transparent window": saved for the window's next start.
+// Pinned once: the window is created see-through from its next start, so the
+// slider fades the backgrounds and never the top bar.
 watch(
   () => settings.glassWindow,
   (on) => {
-    if (window.shellApi.setWindowGlass) window.shellApi.setWindowGlass(!!on)
-  }
+    if (on && window.shellApi.setWindowGlass) window.shellApi.setWindowGlass(true)
+  },
+  { immediate: true }
 )
 // The pinned window's click-through (the toggle beside the pin, not saved:
 // every start takes its clicks): clicks go to the window underneath, except on
@@ -15273,6 +15292,7 @@ onMounted(async () => {
     ? window.shellApi.onFocusPane(({ paneId }) => focusPane(paneId))
     : null
   initUpdates()
+  tellInstallCount().catch(() => {})
 })
 
 let unsubFocusPane = null

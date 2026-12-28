@@ -1017,6 +1017,12 @@ const api = {
     restart: () => ipcRenderer.invoke('devUpdate:restart'),
     onStatus: (cb) => subscribe('devUpdate:status', cb)
   },
+  // Counting installations: { available, on, told }.
+  installCount: {
+    view: () => ipcRenderer.invoke('installCount:view'),
+    told: () => ipcRenderer.invoke('installCount:told'),
+    set: (on) => ipcRenderer.invoke('installCount:set', on === true)
+  },
   update: {
     status: () => ipcRenderer.invoke('update:status'),
     check: () => ipcRenderer.invoke('update:check'),

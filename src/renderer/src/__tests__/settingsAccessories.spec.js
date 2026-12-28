@@ -44,11 +44,9 @@ describe('Settings > Accessories', { timeout: 30_000 }, () => {
     expect(settings.clickThroughKeys).toBe(false)
   })
 
-  it('the transparent window is set there, and no longer in General; it says a restart is needed', async () => {
-    expect(wrapper.get('#set-general').find('[data-test="glass-window"]').exists()).toBe(false)
+  it('pinned in a window not made see-through yet, it says a restart is needed', async () => {
     expect(page().find('[data-test="glass-restart"]').exists()).toBe(false)
-    await page().get('[data-test="glass-window"] input').setValue(true)
-    expect(settings.glassWindow).toBe(true)
+    await page().get('[data-setting="alwaysOnTop"]').setValue(true)
     expect(page().find('[data-test="glass-restart"]').exists()).toBe(true)
   })
 

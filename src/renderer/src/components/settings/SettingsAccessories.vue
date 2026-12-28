@@ -16,8 +16,8 @@ function setOpacity(e) {
   if (Number.isFinite(n)) settings.pinOpacity = Math.min(100, Math.max(20, Math.round(n))) / 100
 }
 
-// The see-through window is made at the window's start: asked for and not yet in place.
-const glassRestart = computed(() => !!settings.glassWindow !== glass.active)
+// The window is made see-through at its start: pinned for the first time, not yet.
+const glassRestart = computed(() => settings.alwaysOnTop && !glass.active)
 
 // The top bar's buttons, in its order, by the names they have there.
 const BUTTONS = computed(() => {
@@ -69,7 +69,8 @@ function toggleButton(id) {
         <div class="set-row">
           <label class="set-label" for="settings-pin-opacity">
             {{ t('settings.accessories.opacity', 'Opacity while pinned') }}
-            <span class="set-hint">{{ t('settings.accessories.opacityHint', 'Not pinned, Tessel is always opaque.') }}</span>
+            <span class="set-hint">{{ t('settings.accessories.opacityHint', 'Only the backgrounds fade: the text and the top bar stay as they are. Not pinned, Tessel is always opaque.') }}</span>
+            <span v-if="glassRestart" class="set-hint" data-test="glass-restart">{{ t('settings.accessories.glassRestart', 'Restart Tessel once: until then the whole window fades, the top bar too.') }}</span>
           </label>
           <div class="set-inline">
             <input
@@ -105,14 +106,6 @@ function toggleButton(id) {
             </button>
           </div>
         </div>
-        <label class="set-row" data-test="glass-window">
-          <div class="set-label">
-            {{ t('settings.accessories.glassWindow', 'Transparent window: the text stays sharp') }}
-            <span class="set-hint">{{ t('settings.accessories.glassWindowHint', "The opacity fades only the backgrounds; the terminals' text keeps all of its own. Takes effect when Tessel starts again.") }}</span>
-            <span v-if="glassRestart" class="set-hint" data-test="glass-restart">{{ t('settings.accessories.glassWindowRestart', 'Restart Tessel to apply it.') }}</span>
-          </div>
-          <input v-model="settings.glassWindow" type="checkbox" class="set-switch" />
-        </label>
         <label class="set-row">
           <div class="set-label">
             {{ t('settings.accessories.keys', 'Shortcuts while clicks pass through') }}

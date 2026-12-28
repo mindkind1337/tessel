@@ -218,6 +218,11 @@
       },
       "locked": "Votre tableau des tâches n'a pas pu être lu (le fichier est utilisé par un autre programme). Tessel affiche sa copie précédente et ne l'enregistrera pas avant d'être redémarré, pour que le fichier reste intact."
     },
+    "installCount": {
+      "notice": "Tessel compte maintenant ses installations : une fois par jour, il envoie un numéro au hasard, sa version et celle de Windows. Ni nom, ni projet, ni fichier.",
+      "turnOff": "Désactiver",
+      "ok": "OK"
+    },
     "update": {
       "notReady": "La mise à jour n'est pas encore prête à être installée.",
       "done": "Tessel est à jour ({{version}}). Vos panneaux ont été restaurés.",

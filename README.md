@@ -297,6 +297,11 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   and Google or GitHub ID on Tessel's server, never your mail, calendar or files.
   The owner's account also sees an Administration button there, which opens
   Tessel's admin panel (admin.tesselcode.com) in the browser.
+- **Counting installations** (Settings → About & updates): once a day the installed app
+  sends Tessel's server a random number, its version and Windows 10 or 11, so its owner
+  knows how many copies are in use. No name, account, project, file or address is kept.
+  Tessel says so before the first time; turned off, the number is erased here and on the
+  server. A development copy sends nothing.
 - **Your settings everywhere** (Settings → Tessel account): once you turn it on, how
   Tessel looks, your projects and their layout, SSH hosts and task cards follow you to
   every computer you sign in on. They are encrypted on your computer before they leave
@@ -663,11 +668,11 @@ like VS Code Live Share:
   elsewhere; it is saved, so Tessel comes back pinned at the next launch. The pin and
   its controls stay in the toolbar however narrow the window is (they shrink instead
   of moving into the `⋯` menu).
-  While pinned, a slider beside the pin makes the whole window see-through (20% to
-  100%, saved too), to watch what is behind Tessel and still read its terminals;
-  unpinned, the window is opaque again. With **Transparent window** on (Settings →
-  Accessories, from the next start), the slider fades only the backgrounds: the text of
-  the terminals and of the interface keeps all its opacity. Also while pinned,
+  While pinned, a slider beside the pin makes Tessel see-through (20% to 100%, saved
+  too), to watch what is behind it and still read its terminals: only the backgrounds
+  fade, the text and the top bar stay as they are. Unpinned, the window is opaque again.
+  Windows only makes a window see-through when it is created: from the first pin to the
+  next start, the whole window fades, top bar included. Also while pinned,
   **Clicks through Tessel** (the arrow beside the slider) sends every click to the
   window underneath, except on Tessel's top bar, its menus and its dialogs (an open
   search or menu closes with a click beside it, as usual); the bar is where it is turned
