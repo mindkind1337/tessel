@@ -717,6 +717,9 @@
       "heldApproval": "En attente : il demande d'abord votre approbation."
     },
     "voice": {
+      "liveStarting": "Préparation de l’écoute…",
+      "liveHearing": "Vous parlez…",
+      "liveOn": "À l’écoute : parlez, le message part quand vous faites une pause. Cliquez pour arrêter.",
       "hint": "Parlez au lieu de taper ({{language}}). Saisie vocale Windows, Win+H. Langue : menu …",
       "label": "Saisie vocale ({{language}})",
       "menuHint": "Parlez au lieu de taper ({{language}}). Saisie vocale Windows",

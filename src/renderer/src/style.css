@@ -1184,6 +1184,28 @@ body.popup-open .toolbar {
   color: var(--accent);
 }
 
+/* The mic while it listens (live talk): amber = loading, green = listening, pulsing = you speak. */
+.pane-nav-btn.mic-btn.live-starting {
+  color: #f5c542;
+}
+.pane-nav-btn.mic-btn.live-listening,
+.pane-nav-btn.mic-btn.live-hearing {
+  color: #4cd07d;
+}
+.pane-nav-btn.mic-btn.live-hearing {
+  animation: mic-live 0.7s ease-in-out infinite alternate;
+}
+@keyframes mic-live {
+  to {
+    box-shadow: 0 0 0 3px rgba(76, 208, 125, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-nav-btn.mic-btn.live-hearing {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(76, 208, 125, 0.6);
+  }
+}
 .pane-nav-btn.close:hover {
   background: var(--danger);
   color: #fff;

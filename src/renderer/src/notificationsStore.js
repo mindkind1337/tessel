@@ -83,13 +83,15 @@ export function alertPeakGain(volume = 100) {
 }
 export function playAlertSound(kind, volume = 100) {
   if (!kind || kind === 'none') return
-  const peak = alertPeakGain(volume)
+  playNotes(kind === 'ping' ? [[1320, 0, 0.12]] : [[880, 0, 0.12], [1175, 0.11, 0.18]], alertPeakGain(volume))
+}
+// [[frequency, start, length]] in Hz and seconds.
+export function playNotes(notes, peak) {
   if (peak <= 0) return
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext
     if (!Ctx) return
     const ac = new Ctx()
-    const notes = kind === 'ping' ? [[1320, 0, 0.12]] : [[880, 0, 0.12], [1175, 0.11, 0.18]]
     for (const [freq, start, len] of notes) {
       const osc = ac.createOscillator()
       const gain = ac.createGain()

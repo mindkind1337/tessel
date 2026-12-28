@@ -1,6 +1,7 @@
 {
   "app": {
     "voice": {
+      "liveStopped": "L’écoute en direct s’est arrêtée. Cliquez sur le micro pour la relancer.",
       "currentKeyboard": "langue actuelle du clavier",
       "restart": "Redémarrez Tessel pour activer la saisie vocale, ou appuyez sur Win+H.",
       "failed": "Impossible de démarrer la saisie vocale. Appuyez sur Win+H pour la lancer vous-même."
@@ -76,6 +77,7 @@
       "sourceControl": "Contrôle de code source (les modifications git)",
       "settings": "Paramètres",
       "voice": "Saisie vocale (Windows)",
+      "liveMic": "Le micro du panneau actif : activer ou désactiver",
       "thisHelp": "Cette aide",
       "title": "Raccourcis clavier",
       "close": "Fermer (Échap)",

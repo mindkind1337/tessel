@@ -155,6 +155,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   voiceTip: '',
   // true once you pick a voice language yourself (then we never override it).
   voiceTipChosen: false,
+  // The key that turns the active pane's mic on or off (micKey.js; '' = none).
+  micKey: 'Ctrl+Shift+M',
+  // It works too while another program is in front (micShortcut.js).
+  micKeyEverywhere: true,
   // [{ id, name, command, accent }] agents you add yourself (Tools dialog).
   customAgents: [],
   // [{ id, name, text, enter }] text you send to the active pane from the
@@ -423,6 +427,11 @@ export const settings = reactive(fresh())
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
+// A shortcut as micKey.js writes it: 'Ctrl+Shift+M', 'F8', '' for none.
+export function validMicKey(v) {
+  return v === '' || (typeof v === 'string' && /^(Ctrl\+)?(Alt\+)?(Shift\+)?(F([1-9]|1\d|2[0-4])|[A-Z0-9]|Numpad\d|Space|Pause|ScrollLock|Home|End|PageUp|PageDown)$/.test(v))
+}
+
 // Merge saved values over the defaults, ignoring anything malformed.
 export function loadSettings(saved) {
   if (!saved || typeof saved !== 'object') return
@@ -553,6 +562,7 @@ export function loadSettings(saved) {
     }
     if (key === 'theme' && !isTheme(v)) continue
     if (key === 'uiLanguage' && !UI_LANGUAGES.some((l) => l.value === v)) continue
+    if (key === 'micKey' && !validMicKey(v)) continue
     if (key === 'cursorStyle' && !['block', 'bar', 'underline'].includes(v)) continue
     if (key === 'alertSound' && !['none', 'chime', 'ping'].includes(v)) continue
     if (key === 'usagePercentageDisplay' && !['used', 'remaining'].includes(v)) continue
