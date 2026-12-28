@@ -1,6 +1,7 @@
 // The toolbar's pin (App.vue): a saved setting, off by default, applied to the
-// window as soon as it is known and whenever it changes; in the toolbar, its
-// narrow-window menu and the command palette. Run on App.vue's own code.
+// window as soon as it is known and whenever it changes; always in the toolbar
+// (never in a narrow window's menu) and in the command palette. Run on App.vue's
+// own code.
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
 import vm from 'vm'
@@ -153,11 +154,28 @@ describe("the toolbar's pin", () => {
     expect(setClickThrough).not.toHaveBeenCalled()
   })
 
-  it('the click-through toggle shows only while pinned, beside the pin and in the narrow-window menu', () => {
-    const at = source.indexOf('data-test="click-through"')
-    expect(source.slice(source.lastIndexOf('<button', at), at)).toContain('v-if="settings.alwaysOnTop"')
+  // The pin group: the pin, and while pinned its slider and click-through.
+  const group = () => slice('data-test="pin-group"', '<!-- Live Share:')
+
+  it('the pin group is always in the bar: never one of the buttons a narrow window moves into its menu', () => {
+    const open = source.slice(source.lastIndexOf('<div', source.indexOf('data-test="pin-group"')), source.indexOf('data-test="pin-group"'))
+    expect(open).toContain('class="tb-pin"')
+    expect(group()).not.toContain('tb-secondary')
+    // No copy in the narrow window's menu any more.
+    expect(source).not.toContain('pin-window-menu')
+    expect(source).not.toContain('pin-opacity-menu')
+    expect(source).not.toContain('click-through-menu')
+    // It shrinks instead: a shorter slider, its percent in the tooltip at the narrowest.
+    const css = fs.readFileSync(join(process.cwd(), 'src/renderer/src/style.css'), 'utf8')
+    expect(css).toMatch(/\.toolbar\.tb-tight-2 \.tb-opacity input\[type='range'\] \{\s+width: 44px;/)
+    expect(css).toMatch(/\.toolbar\.tb-tight-2 \.tb-opacity-value \{\s+display: none;/)
+  })
+
+  it('the click-through toggle shows only while pinned, beside the slider', () => {
+    const g = group()
+    const pinned = g.slice(g.indexOf('<template v-if="settings.alwaysOnTop">'))
+    expect(pinned).toContain('data-test="click-through"')
     expect(slice('data-test="click-through"', '</button>')).toContain('@click="toggleClickThrough"')
-    expect(slice('data-test="click-through-menu"', '</button>')).toContain('menuAction(toggleClickThrough)')
   })
 
   it('opaque by default; a saved opacity outside 20%..100% is not taken', () => {
@@ -171,19 +189,19 @@ describe("the toolbar's pin", () => {
     loadSettings({ pinOpacity: 1 })
   })
 
-  it('the slider shows only while pinned, beside the pin and in the narrow-window menu', () => {
+  it('the slider shows only while pinned, right after the pin', () => {
+    const g = group()
+    const pinned = g.slice(g.indexOf('<template v-if="settings.alwaysOnTop">'))
+    expect(pinned).toContain('data-test="pin-opacity"')
     const bar = slice('data-test="pin-opacity"', '</label>')
-    expect(source.slice(source.lastIndexOf('<label', source.indexOf('data-test="pin-opacity"')), source.indexOf('data-test="pin-opacity"'))).toContain('v-if="settings.alwaysOnTop"')
     expect(bar).toMatch(/type="range"\s+min="20"\s+max="100"/)
     expect(bar).toContain('@input="setPinOpacity($event.target.value)"')
-    expect(slice('data-test="pin-opacity-menu"', '</label>')).toContain('@input="setPinOpacity($event.target.value)"')
   })
 
-  it('in the toolbar (pressed when on), in the narrow-window menu and in the command palette', () => {
+  it('in the toolbar (pressed when on) and in the command palette', () => {
     const toolbar = slice('data-test="pin-window"', '</button>')
     expect(toolbar).toContain(':aria-pressed="!!settings.alwaysOnTop"')
     expect(toolbar).toContain('@click="toggleAlwaysOnTop"')
-    expect(slice('data-test="pin-window-menu"', '</button>')).toContain('menuAction(toggleAlwaysOnTop)')
     expect(source).toMatch(/add\(layout, settings\.alwaysOnTop \? t\('app\.cmd\.unpinWindow'[^\n]*toggleAlwaysOnTop/)
   })
 })

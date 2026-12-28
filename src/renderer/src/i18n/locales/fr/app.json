@@ -122,7 +122,6 @@
       "pin": "Épingler par-dessus les autres fenêtres",
       "pinOn": "Épinglée : Tessel reste par-dessus toutes les autres fenêtres. Cliquez pour désépingler.",
       "pinOpacity": "Opacité de la fenêtre épinglée",
-      "pinOpacityShort": "Opacité",
       "pinOpacityTitle": "Opacité de la fenêtre épinglée : {{percent}} %. Glissez vers la gauche pour voir à travers Tessel.",
       "clickThrough": "Clics à travers Tessel",
       "clickThroughOn": "Vos clics vont à la fenêtre en dessous, sauf sur cette barre. Cliquez pour arrêter.",

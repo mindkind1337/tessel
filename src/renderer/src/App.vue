@@ -15230,6 +15230,70 @@ onBeforeUnmount(() => {
 
         <UsageMenu :host-usage="liveShare.hostUsage()" :host-name="liveShare.state.guest.host || ''" @details="openSettingsAt('stats')" @accounts="(where) => openSettingsAt('accounts', where)" />
         <NotificationsMenu @focus-pane="focusPane" />
+        <!-- The pin and, while pinned, the opacity slider and click-through:
+             one group that never goes into the narrow window's menu (it
+             shrinks instead), so they are always one click away. -->
+        <div class="tb-pin" :class="{ pinned: settings.alwaysOnTop }" data-test="pin-group">
+          <button
+            class="tb-icon"
+            :class="{ on: settings.alwaysOnTop }"
+            data-test="pin-window"
+            :title="settings.alwaysOnTop ? t('app.toolbar.pinOn', 'Pinned: Tessel stays above every other window. Click to unpin.') : t('app.toolbar.pinOff', 'Pin Tessel above every other window')"
+            :aria-label="t('app.toolbar.pin', 'Pin above other windows')"
+            :aria-pressed="!!settings.alwaysOnTop"
+            @click="toggleAlwaysOnTop"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M6 2.2h4M6.6 2.2v3.6L4.4 8.3v1.1h7.2V8.3L9.4 5.8V2.2M8 9.4v4.4"
+                stroke="currentColor"
+                stroke-width="1.3"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                :fill="settings.alwaysOnTop ? 'currentColor' : 'none'"
+              />
+            </svg>
+          </button>
+          <template v-if="settings.alwaysOnTop">
+            <!-- How opaque the window is (a see-through window: its backgrounds only). -->
+            <label
+              class="tb-opacity"
+              data-test="pin-opacity"
+              :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left to see through Tessel.', { percent: pinOpacityPercent })"
+            >
+              <input
+                type="range"
+                min="20"
+                max="100"
+                step="5"
+                :value="pinOpacityPercent"
+                :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
+                @input="setPinOpacity($event.target.value)"
+              />
+              <span class="tb-opacity-value" aria-hidden="true">{{ pinOpacityPercent }}%</span>
+            </label>
+            <!-- Clicks go to the window underneath, except on this bar. -->
+            <button
+              class="tb-icon"
+              :class="{ on: clickThrough }"
+              data-test="click-through"
+              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable)')"
+              :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
+              :aria-pressed="clickThrough"
+              @click="toggleClickThrough"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M4.2 2.4l8.2 5.3-3.7.9 2.1 4-1.6.8-2.1-4-2.9 2.5z"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linejoin="round"
+                  :fill="clickThrough ? 'currentColor' : 'none'"
+                />
+              </svg>
+            </button>
+          </template>
+        </div>
         <!-- Live Share: a pill while you share or are in a session (its
              popover has the details), else the button that opens it. -->
         <LiveSharePill
@@ -15283,66 +15347,6 @@ onBeforeUnmount(() => {
               stroke="currentColor"
               stroke-width="1.3"
               stroke-linecap="round"
-            />
-          </svg>
-        </button>
-        <!-- The pin: Tessel's window stays above every other window. -->
-        <button
-          class="tb-icon tb-secondary"
-          :class="{ on: settings.alwaysOnTop }"
-          data-test="pin-window"
-          :title="settings.alwaysOnTop ? t('app.toolbar.pinOn', 'Pinned: Tessel stays above every other window. Click to unpin.') : t('app.toolbar.pinOff', 'Pin Tessel above every other window')"
-          :aria-label="t('app.toolbar.pin', 'Pin above other windows')"
-          :aria-pressed="!!settings.alwaysOnTop"
-          @click="toggleAlwaysOnTop"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d="M6 2.2h4M6.6 2.2v3.6L4.4 8.3v1.1h7.2V8.3L9.4 5.8V2.2M8 9.4v4.4"
-              stroke="currentColor"
-              stroke-width="1.3"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              :fill="settings.alwaysOnTop ? 'currentColor' : 'none'"
-            />
-          </svg>
-        </button>
-        <!-- Pinned: how see-through the window is (the whole window, text included). -->
-        <label
-          v-if="settings.alwaysOnTop"
-          class="tb-opacity tb-secondary"
-          data-test="pin-opacity"
-          :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left to see through Tessel.', { percent: pinOpacityPercent })"
-        >
-          <input
-            type="range"
-            min="20"
-            max="100"
-            step="5"
-            :value="pinOpacityPercent"
-            :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
-            @input="setPinOpacity($event.target.value)"
-          />
-          <span class="tb-opacity-value" aria-hidden="true">{{ pinOpacityPercent }}%</span>
-        </label>
-        <!-- Pinned: clicks go to the window underneath, except on this bar. -->
-        <button
-          v-if="settings.alwaysOnTop"
-          class="tb-icon tb-secondary"
-          :class="{ on: clickThrough }"
-          data-test="click-through"
-          :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable)')"
-          :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
-          :aria-pressed="clickThrough"
-          @click="toggleClickThrough"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d="M4.2 2.4l8.2 5.3-3.7.9 2.1 4-1.6.8-2.1-4-2.9 2.5z"
-              stroke="currentColor"
-              stroke-width="1.3"
-              stroke-linejoin="round"
-              :fill="clickThrough ? 'currentColor' : 'none'"
             />
           </svg>
         </button>
@@ -15505,25 +15509,6 @@ onBeforeUnmount(() => {
             <button class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="floating.state.open" @click="menuAction(toggleFloating)">
               <span class="menu-item-name">{{ t('app.toolbar.floating', 'Floating terminal') }}<span v-if="floating.state.open" class="menu-check" aria-hidden="true"> ✓</span></span>
               <span class="menu-shortcut">Ctrl+`</span>
-            </button>
-            <button class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="!!settings.alwaysOnTop" data-test="pin-window-menu" @click="menuAction(toggleAlwaysOnTop)">
-              <span class="menu-item-name">{{ t('app.toolbar.pin', 'Pin above other windows') }}<span v-if="settings.alwaysOnTop" class="menu-check" aria-hidden="true"> ✓</span></span>
-            </button>
-            <label v-if="settings.alwaysOnTop" class="toolbar-menu-item tb-opacity-menu" data-test="pin-opacity-menu" @click.stop>
-              <span class="menu-item-name">{{ t('app.toolbar.pinOpacityShort', 'Opacity') }}</span>
-              <input
-                type="range"
-                min="20"
-                max="100"
-                step="5"
-                :value="pinOpacityPercent"
-                :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
-                @input="setPinOpacity($event.target.value)"
-              />
-              <span class="menu-shortcut">{{ pinOpacityPercent }}%</span>
-            </label>
-            <button v-if="settings.alwaysOnTop" class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="clickThrough" data-test="click-through-menu" @click="menuAction(toggleClickThrough)">
-              <span class="menu-item-name">{{ t('app.toolbar.clickThrough', 'Clicks through Tessel') }}<span v-if="clickThrough" class="menu-check" aria-hidden="true"> ✓</span></span>
             </button>
             <div class="menu-sep"></div>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => splitActive('row'))">

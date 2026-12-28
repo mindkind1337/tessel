@@ -130,14 +130,26 @@ body.popup-open .toolbar {
   -webkit-app-region: no-drag;
 }
 
-/* The pinned window's opacity slider beside the pin (App.vue): dragging it must
-   not drag the window. */
-.toolbar .tb-opacity {
+/* The pin group (App.vue): the pin and, while pinned, its opacity slider and
+   click-through. It never goes into the narrow window's menu: it shrinks
+   instead. Dragging the slider must not drag the window. */
+.toolbar .tb-pin {
   -webkit-app-region: no-drag;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius);
+}
+.toolbar .tb-pin.pinned {
+  padding-right: 2px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.tb-opacity {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 4px;
+  padding: 0 2px;
   color: var(--text-dim);
   font-size: 11px;
 }
@@ -149,10 +161,15 @@ body.popup-open .toolbar {
   min-width: 30px;
   font-variant-numeric: tabular-nums;
 }
-.tb-opacity-menu input[type='range'] {
-  flex: 1;
-  min-width: 90px;
-  accent-color: var(--accent);
+/* A narrow window: a shorter slider; at the narrowest, its percent is in its tooltip. */
+.toolbar.tb-tight-1 .tb-opacity input[type='range'] {
+  width: 56px;
+}
+.toolbar.tb-tight-2 .tb-opacity input[type='range'] {
+  width: 44px;
+}
+.toolbar.tb-tight-2 .tb-opacity-value {
+  display: none;
 }
 
 .toolbar button,
