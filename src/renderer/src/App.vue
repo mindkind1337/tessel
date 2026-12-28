@@ -1359,6 +1359,12 @@ function fitToolbar() {
   if (!bar || !left || !right) return
   const was = toolbarTight.value
   bar.classList.remove('tb-tight-1', 'tb-tight-2')
+  // The left group whole: in a narrow window it may shrink (style.css, a long
+  // workspace name gives way), and with everything shown for this read the
+  // right group squeezed it to nothing; measured at 0 px, the toolbar never
+  // went tight enough and the command box lay over the brand's chips.
+  const leftShrink = left.style.flexShrink
+  left.style.flexShrink = '0'
   const style = getComputedStyle(bar)
   const avail = bar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - 2 * (parseFloat(style.gap) || 0)
   let secondary = 0
@@ -1373,6 +1379,7 @@ function fitToolbar() {
     more: more ? Math.max(28, more.getBoundingClientRect().width) : 28,
     version: version ? version.getBoundingClientRect().width : 0
   })
+  left.style.flexShrink = leftShrink
   if (was >= 1) bar.classList.add('tb-tight-1')
   if (was >= 2) bar.classList.add('tb-tight-2')
   if (level !== was) toolbarTight.value = level
