@@ -26,7 +26,7 @@ function onShared(channel, cb) {
 const api = {
   // True in the dev build (not the installed app); the toolbar shows it.
   isDev: process.argv.includes('--tessel-dev'),
-  // True when this window was created see-through (Settings > General,
+  // True when this window was created see-through (Settings > Accessories,
   // "Transparent window"): the pin's slider fades only its backgrounds.
   windowGlassActive: process.argv.includes('--tessel-glass'),
   // The build's sub id: { count, hash, text } | null (src/main/buildId.js).

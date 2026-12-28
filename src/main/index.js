@@ -6004,7 +6004,7 @@ app.on('web-contents-created', (_event, contents) => {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
-// The see-through window (Settings > General, "Transparent window"): created
+// The see-through window (Settings > Accessories, "Transparent window"): created
 // transparent when it was asked for, so the pin's slider can fade its
 // backgrounds while the text keeps all its opacity (setOpacity fades
 // everything). Windows only makes a window transparent at its creation: a
@@ -6400,7 +6400,7 @@ ipcMain.handle('window:setOpacity', (event, value) => {
   mainWindow.setOpacity(Math.min(1, Math.max(MIN_WINDOW_OPACITY, n)))
   return mainWindow.getOpacity()
 })
-// Settings > General, "Transparent window": saved for the next start (the
+// Settings > Accessories, "Transparent window": saved for the next start (the
 // window is made see-through only when it is created). -> { active, asked }.
 ipcMain.handle('window:setGlass', (event, on) => {
   if (fromMainWindow(event)) {

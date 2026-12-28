@@ -22,6 +22,7 @@ import SettingsOrchestration from './settings/SettingsOrchestration.vue'
 import SettingsVoice from './settings/SettingsVoice.vue'
 import SettingsGeneral from './settings/SettingsGeneral.vue'
 import SettingsAppearance from './settings/SettingsAppearance.vue'
+import SettingsAccessories from './settings/SettingsAccessories.vue'
 import SettingsTerminal from './settings/SettingsTerminal.vue'
 import SettingsNotifications from './settings/SettingsNotifications.vue'
 import SettingsEditor from './settings/SettingsEditor.vue'
@@ -441,6 +442,7 @@ onUnmounted(() => {
         <SettingsOrchestration :agents="agents" />
         <SettingsGeneral />
         <SettingsAppearance />
+        <SettingsAccessories />
         <SettingsTerminal :shells="shells" :default-shell="defaultShell" />
         <SettingsEditor />
         <SettingsBrowser />

@@ -108,6 +108,16 @@ export const PAGES = {
     },
     icon: 'M8 2a6 6 0 100 12A6 6 0 008 2zM8 2v12'
   },
+  // The window's pin and the top bar's buttons (SettingsAccessories.vue).
+  accessories: {
+    get title() {
+      return t('settings.pages.accessories.title', 'Accessories')
+    },
+    get desc() {
+      return t('settings.pages.accessories.desc', 'The pin, its opacity, clicks through the window, and the buttons of the top bar.')
+    },
+    icon: 'M6 2.2h4M6.6 2.2v3.6L4.4 8.3v1.1h7.2V8.3L9.4 5.8V2.2M8 9.4v4.4'
+  },
   terminal: {
     get title() {
       return t('settings.pages.terminal.title', 'Terminal')
@@ -231,7 +241,7 @@ export const GROUPS = [
     get title() {
       return t('settings.groups.workspace', 'Workspace')
     },
-    pages: ['tessel-account', 'general', 'appearance', 'terminal', 'editor', 'browser', 'alerts', 'voice']
+    pages: ['tessel-account', 'general', 'appearance', 'accessories', 'terminal', 'editor', 'browser', 'alerts', 'voice']
   },
   {
     id: 'workflows',
@@ -283,6 +293,7 @@ export const PAGE_TITLES_EN = {
   voice: 'Voice typing', // i18n-ignore
   general: 'General', // i18n-ignore
   appearance: 'Appearance', // i18n-ignore
+  accessories: 'Accessories', // i18n-ignore
   terminal: 'Terminal', // i18n-ignore
   editor: 'Editor', // i18n-ignore
   browser: 'Browser', // i18n-ignore

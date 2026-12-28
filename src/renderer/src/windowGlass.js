@@ -1,4 +1,4 @@
-// The see-through window (Settings > General, "Transparent window"): the window
+// The see-through window (Settings > Accessories, "Transparent window"): the window
 // is created transparent (main, at its start) and the pin's slider fades only
 // its backgrounds, whatever the theme; the text keeps all its opacity.
 // Terminals draw no background of their own then (TerminalPane), their pane does.

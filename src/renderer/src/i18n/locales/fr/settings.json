@@ -100,6 +100,10 @@
         "title": "Apparence",
         "desc": "La langue, le thème et la taille de l'application, les panneaux, la barre latérale gauche et la barre d'état."
       },
+      "accessories": {
+        "title": "Accessoires",
+        "desc": "L'épingle, son opacité, les clics à travers la fenêtre, et les boutons de la barre du haut."
+      },
       "terminal": {
         "title": "Terminal",
         "desc": "Shell, police et curseur, rendu, copier et coller, souris."
@@ -457,9 +461,6 @@
       "restoreHint": "Désactivé : démarre avec un seul terminal",
       "startAsleep": "Démarrer les terminaux en veille",
       "startAsleepHint": "Au lancement, les agents et les terminaux restent en veille : rien ne tourne avant que vous ouvriez leur panneau. Un terminal qui tourne encore est gardé.",
-      "glassWindow": "Fenêtre transparente : le texte reste net",
-      "glassWindowHint": "Avec l'épingle, son curseur ne rend transparent que le fond ; le texte des terminaux garde toute son opacité. Prend effet au prochain démarrage de Tessel.",
-      "glassWindowRestart": "Redémarrez Tessel pour l'appliquer.",
       "confirmClose": "Confirmer avant de fermer les terminaux en cours d'exécution",
       "confirmCloseHint": "Demander avant d'arrêter un agent ou une commande en cours à la fermeture d'un terminal.",
       "confirmQuit": "Demander avant de quitter quand des agents ou des terminaux tournent",
@@ -478,6 +479,29 @@
       "troubleshooting": "Dépannage",
       "resetConfirmTitle": "Réinitialiser tous les paramètres ?",
       "resetConfirmText": "Chaque paramètre revient à sa valeur par défaut. Vos espaces de travail, comptes et agents restent tels quels."
+    },
+    "accessories": {
+      "pin": "Fenêtre épinglée",
+      "pinDesc": "Gardez Tessel sous les yeux par-dessus un jeu ou une autre application, et voyez à travers.",
+      "pinOn": "Épingler Tessel par-dessus les autres fenêtres",
+      "pinOnHint": "Comme l'épingle de la barre du haut. Gardé pour le prochain démarrage.",
+      "opacity": "Opacité une fois épinglée",
+      "opacityHint": "Sans l'épingle, Tessel est toujours opaque.",
+      "step": "Palier d'opacité",
+      "stepHint": "De combien elle change à chaque coup de Ctrl+molette, ou à chaque raccourci.",
+      "glassWindow": "Fenêtre transparente : le texte reste net",
+      "glassWindowHint": "L'opacité ne change que les fonds ; le texte des terminaux garde toute la sienne. Prend effet au prochain démarrage de Tessel.",
+      "glassWindowRestart": "Redémarrez Tessel pour l'appliquer.",
+      "keys": "Raccourcis pendant les clics à travers",
+      "keysHint": "Ctrl+-, Ctrl++, Échap et Ctrl+molette règlent l'opacité depuis n'importe quelle fenêtre. Désactivé, le jeu en dessous garde ces touches.",
+      "buttons": "Boutons de la barre du haut",
+      "buttonsDesc": "Masquez ceux que vous n'utilisez pas. Leurs raccourcis clavier marchent toujours.",
+      "buttonsNote": "Nouveau terminal et Paramètres restent toujours.",
+      "buttonOpacity": "Curseur d'opacité (une fois épinglée)",
+      "buttonClickThrough": "Clics à travers Tessel (une fois épinglée)",
+      "buttonLeftPanel": "Barre latérale gauche",
+      "buttonRightPanel": "Barre latérale droite",
+      "showAll": "Tout afficher"
     },
     "appearance": {
       "theme": "Thème",
