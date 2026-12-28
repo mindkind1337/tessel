@@ -5,8 +5,9 @@ import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
 import vm from 'vm'
 import { join } from 'path'
-import { reactive, watch, computed, nextTick } from 'vue'
+import { reactive, ref, watch, computed, nextTick } from 'vue'
 import { settings, loadSettings } from '../settings'
+import { passesClicks } from '../clickThrough'
 
 const source = fs.readFileSync(join(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 function slice(from, to) {
@@ -27,10 +28,24 @@ describe("the toolbar's pin", () => {
     const setWindowGlass = vi.fn()
     const glass = reactive({ active: glassActive, alpha: 1 })
     const paintGlass = vi.fn()
-    const ctx = { settings: state, watch, computed, glass, paintGlass, window: { shellApi: { setAlwaysOnTop, setWindowOpacity, setWindowGlass } } }
+    const setClickThrough = vi.fn()
+    const openMenu = ref(null)
+    const ctx = {
+      settings: state,
+      watch,
+      computed,
+      ref,
+      onBeforeUnmount: () => {},
+      passesClicks,
+      openMenu,
+      document,
+      glass,
+      paintGlass,
+      window: { shellApi: { setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough } }
+    }
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
-    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, glass, paintGlass }
+    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, openMenu, glass, paintGlass }
   }
 
   it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
@@ -103,6 +118,46 @@ describe("the toolbar's pin", () => {
     await nextTick()
     expect(setWindowGlass).toHaveBeenLastCalledWith(true)
     expect(settings.glassWindow).toBe(false) // off by default
+  })
+
+  it('click-through: off the top bar clicks go underneath, on it Tessel takes them; unpinning ends it', async () => {
+    document.body.innerHTML = '<div class="toolbar"><button id="toggle">arrow</button></div><div class="pane"><div id="term">PS C:\\&gt;</div></div>'
+    const move = (id) => document.getElementById(id).dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 1, theme: 'classic', glassWindow: false })
+    const { ctx, setClickThrough, openMenu } = load(state)
+    ctx.toggleClickThrough()
+    await nextTick()
+    move('term')
+    expect(setClickThrough).toHaveBeenLastCalledWith(true)
+    move('toggle')
+    expect(setClickThrough).toHaveBeenLastCalledWith(false)
+    // Once per change, not at every move.
+    setClickThrough.mockClear()
+    move('toggle')
+    expect(setClickThrough).not.toHaveBeenCalled()
+    // A toolbar menu open: everything stays clickable.
+    openMenu.value = 'more'
+    move('term')
+    expect(setClickThrough).not.toHaveBeenCalled()
+    openMenu.value = null
+    move('term')
+    expect(setClickThrough).toHaveBeenLastCalledWith(true)
+    // Unpinned: off, clicks are Tessel's again, moves no longer change anything.
+    state.alwaysOnTop = false
+    await nextTick()
+    await nextTick()
+    expect(vm.runInContext('clickThrough.value', ctx)).toBe(false)
+    expect(setClickThrough).toHaveBeenLastCalledWith(false)
+    setClickThrough.mockClear()
+    move('term')
+    expect(setClickThrough).not.toHaveBeenCalled()
+  })
+
+  it('the click-through toggle shows only while pinned, beside the pin and in the narrow-window menu', () => {
+    const at = source.indexOf('data-test="click-through"')
+    expect(source.slice(source.lastIndexOf('<button', at), at)).toContain('v-if="settings.alwaysOnTop"')
+    expect(slice('data-test="click-through"', '</button>')).toContain('@click="toggleClickThrough"')
+    expect(slice('data-test="click-through-menu"', '</button>')).toContain('menuAction(toggleClickThrough)')
   })
 
   it('opaque by default; a saved opacity outside 20%..100% is not taken', () => {

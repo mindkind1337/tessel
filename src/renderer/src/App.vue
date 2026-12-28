@@ -41,6 +41,7 @@ import UpdateCard from './components/UpdateCard.vue'
 import SshPasswordDialog from './components/remote/SshPasswordDialog.vue'
 import { settings, loadSettings, DEFAULT_SETTINGS } from './settings'
 import { glass, paintGlass } from './windowGlass'
+import { passesClicks } from './clickThrough'
 import { effectiveAgent, agentEnabled, launchSignature, launchIsYolo, launchSessionValues, launchPermissions, sameFolder } from '../../shared/agentPrefs'
 import { validPaneSessionOptions } from '../../shared/agentSessionOptions'
 import { loadModelLists, modelsFor, paneModelsFor, hostModelsFor, withoutMissingModel, sentModelId, refreshModels, canProbeModels, rereadHostModelsSoon } from './agentModels'
@@ -4310,6 +4311,40 @@ watch(
     if (window.shellApi.setWindowGlass) window.shellApi.setWindowGlass(!!on)
   }
 )
+// The pinned window's click-through (the toggle beside the pin, not saved:
+// every start takes its clicks): clicks go to the window underneath, except on
+// the top bar and its menus (clickThrough.js), judged as the pointer moves.
+const clickThrough = ref(false)
+let clicksPass = false
+function letClicksPass(pass) {
+  if (pass === clicksPass) return
+  clicksPass = pass
+  if (window.shellApi.setClickThrough) window.shellApi.setClickThrough(pass)
+}
+function clickThroughMove(e) {
+  letClicksPass(passesClicks({ on: clickThrough.value, target: e.target, menuOpen: !!openMenu.value }))
+}
+function toggleClickThrough() {
+  clickThrough.value = !clickThrough.value
+}
+watch(clickThrough, (on) => {
+  if (on) document.addEventListener('mousemove', clickThroughMove, true)
+  else {
+    document.removeEventListener('mousemove', clickThroughMove, true)
+    letClicksPass(false)
+  }
+})
+// Unpinned: Tessel takes its clicks again.
+watch(
+  () => settings.alwaysOnTop,
+  (on) => {
+    if (!on) clickThrough.value = false
+  }
+)
+onBeforeUnmount(() => {
+  document.removeEventListener('mousemove', clickThroughMove, true)
+  letClicksPass(false)
+})
 
 function applyGrid(v) {
   if (!v) return
@@ -15290,6 +15325,27 @@ onBeforeUnmount(() => {
           />
           <span class="tb-opacity-value" aria-hidden="true">{{ pinOpacityPercent }}%</span>
         </label>
+        <!-- Pinned: clicks go to the window underneath, except on this bar. -->
+        <button
+          v-if="settings.alwaysOnTop"
+          class="tb-icon tb-secondary"
+          :class="{ on: clickThrough }"
+          data-test="click-through"
+          :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable)')"
+          :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
+          :aria-pressed="clickThrough"
+          @click="toggleClickThrough"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M4.2 2.4l8.2 5.3-3.7.9 2.1 4-1.6.8-2.1-4-2.9 2.5z"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linejoin="round"
+              :fill="clickThrough ? 'currentColor' : 'none'"
+            />
+          </svg>
+        </button>
         <div class="menu-group tb-secondary" @pointerdown.stop>
           <button
             class="tb-icon"
@@ -15466,6 +15522,9 @@ onBeforeUnmount(() => {
               />
               <span class="menu-shortcut">{{ pinOpacityPercent }}%</span>
             </label>
+            <button v-if="settings.alwaysOnTop" class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="clickThrough" data-test="click-through-menu" @click="menuAction(toggleClickThrough)">
+              <span class="menu-item-name">{{ t('app.toolbar.clickThrough', 'Clicks through Tessel') }}<span v-if="clickThrough" class="menu-check" aria-hidden="true"> ✓</span></span>
+            </button>
             <div class="menu-sep"></div>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => splitActive('row'))">
               <span class="menu-item-name">{{ t('app.toolbar.splitRight', 'Split right') }}</span>

@@ -34,7 +34,8 @@ function load({ pinned = false } = {}) {
     }),
     opacity: 1,
     setOpacity: vi.fn((v) => (mainWindow.opacity = v)),
-    getOpacity: () => mainWindow.opacity
+    getOpacity: () => mainWindow.opacity,
+    setIgnoreMouseEvents: vi.fn()
   }
   const handlers = {}
   const saved = {}
@@ -102,6 +103,24 @@ describe('pinning the window above the others', () => {
     expect(create).toContain("color: windowGlass ? '#00000000' : '#101216'")
     expect(create).toContain("...(windowGlass ? ['--tessel-glass'] : [])")
     expect(slice("ipcMain.on('window:theme'", 'height: 39 })')).toContain("...(windowGlass ? { color: '#00000000' } : {})")
+  })
+
+  it('click-through: clicks pass to the window underneath while the moves still reach the page; only for the main window', () => {
+    const { handlers, webContents, mainWindow } = load({ pinned: true })
+    const set = handlers['window:setClickThrough']
+    expect(set({ sender: webContents }, true)).toBe(true)
+    expect(mainWindow.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true })
+    expect(set({ sender: webContents }, 'yes')).toBe(false)
+    expect(mainWindow.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, { forward: true })
+    mainWindow.setIgnoreMouseEvents.mockClear()
+    expect(set({ sender: {} }, true)).toBe(false)
+    expect(mainWindow.setIgnoreMouseEvents).not.toHaveBeenCalled()
+  })
+
+  it('a page loading again or gone never leaves the window unclickable', () => {
+    const create = slice('function createWindow() {', "mainWindow.on('closed'")
+    expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
+    expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
   })
 
   it('bringing the window to the front (tessel command) keeps a pinned window pinned', () => {

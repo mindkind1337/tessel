@@ -1033,6 +1033,8 @@ const api = {
   setWindowOpacity: (value) => ipcRenderer.invoke('window:setOpacity', Number(value)),
   // Ask for a see-through window at the next start -> { active, asked }.
   setWindowGlass: (on) => ipcRenderer.invoke('window:setGlass', on === true),
+  // Clicks go to the window underneath (true) or to Tessel again (false).
+  setClickThrough: (on) => ipcRenderer.invoke('window:setClickThrough', on === true),
 
   // Subscriptions return an unsubscribe function.
   onData: (cb) => onShared('pty:data', cb),

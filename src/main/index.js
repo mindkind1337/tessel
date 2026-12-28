@@ -6163,6 +6163,14 @@ function createWindow() {
   loadPage().catch((err) => log.error('window', `the page did not load: ${err.message}`)).finally(() => clearTimeout(slowLoad))
   // Its listeners are there: what the terminal host said for it goes now.
   win.webContents.on('did-finish-load', pageDidLoad)
+  // Click-through (the pinned window's toggle) ends with the page that asked
+  // for it: a page loading again or gone never leaves the window unclickable.
+  win.webContents.on('did-start-loading', () => {
+    if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+  })
+  win.webContents.on('render-process-gone', () => {
+    if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+  })
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     logCrashContext(`renderer gone: reason=${details.reason} exitCode=${details.exitCode}`)
@@ -6369,6 +6377,15 @@ ipcMain.handle('window:setGlass', (event, on) => {
     }
   }
   return { active: windowGlass, asked: glassAsked() }
+})
+// The pinned window's click-through (the toolbar's toggle): clicks go to the
+// window underneath, except where the page says the pointer is on its top bar;
+// it says so again as the pointer moves (forward keeps the moves coming while
+// the clicks pass through). -> whether clicks pass through now.
+ipcMain.handle('window:setClickThrough', (event, on) => {
+  if (!fromMainWindow(event)) return false
+  mainWindow.setIgnoreMouseEvents(on === true, { forward: true })
+  return on === true
 })
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),
