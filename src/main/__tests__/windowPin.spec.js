@@ -48,6 +48,7 @@ function load({ pinned = false } = {}) {
   const timers = { ticks: [], cleared: 0 }
   // The system-wide keys: one held by another app is refused.
   const shortcuts = new Map()
+  const wheel = { start: vi.fn(), stop: vi.fn() }
   const globalShortcut = {
     refused: new Set(),
     register: vi.fn((accelerator, fn) => (globalShortcut.refused.has(accelerator) ? false : (shortcuts.set(accelerator, fn), true))),
@@ -57,6 +58,10 @@ function load({ pinned = false } = {}) {
     setInterval: (fn) => (timers.ticks.push(fn), { unref() {} }),
     clearInterval: () => timers.cleared++,
     globalShortcut,
+    // The Ctrl+wheel helper (wheelHook.js has its own spec).
+    createWheelHook: () => wheel,
+    spawn: vi.fn(),
+    log: { warn: vi.fn(), info: vi.fn() },
     mainWindow,
     ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
     fromMainWindow: (event) => event.sender === webContents,
@@ -70,7 +75,7 @@ function load({ pinned = false } = {}) {
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
-  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent }
+  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent, wheel }
 }
 
 describe('pinning the window above the others', () => {
@@ -145,9 +150,11 @@ describe('pinning the window above the others', () => {
   })
 
   it("click-through keys: Ctrl+- / Ctrl++ / Esc are the system's while the mode is on, and tell the page; given back when it goes off", () => {
-    const { handlers, webContents, shortcuts, globalShortcut, sent } = load({ pinned: true })
+    const { handlers, webContents, shortcuts, globalShortcut, sent, wheel } = load({ pinned: true })
     globalShortcut.refused.add('CommandOrControl+numadd')
     const taken = handlers['window:setClickThroughKeys']({ sender: webContents }, true)
+    // Ctrl+wheel from any window comes with them.
+    expect(wheel.start).toHaveBeenCalled()
     // One held by another app is left out, the others are taken.
     expect(taken).toEqual(['CommandOrControl+-', 'CommandOrControl+numsub', 'CommandOrControl+=', 'CommandOrControl+Plus', 'Escape'])
     shortcuts.get('CommandOrControl+-')()
@@ -164,6 +171,7 @@ describe('pinning the window above the others', () => {
     // Off: every key given back.
     expect(handlers['window:setClickThroughKeys']({ sender: webContents }, false)).toEqual([])
     expect(shortcuts.size).toBe(0)
+    expect(wheel.stop).toHaveBeenCalled()
     // Only the main window asks.
     expect(handlers['window:setClickThroughKeys']({ sender: {} }, true)).toEqual([])
     expect(shortcuts.size).toBe(0)

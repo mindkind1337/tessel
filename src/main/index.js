@@ -1,7 +1,8 @@
 import { createFileDownload } from './fileDownload'
 import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
-import { app, BrowserWindow, Menu, ipcMain, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
+import { createWheelHook } from './wheelHook'
+import { app, BrowserWindow, Menu, ipcMain, globalShortcut, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
 import os from 'os'
@@ -6431,10 +6432,22 @@ const CLICK_THROUGH_KEYS = {
   reset: ['Escape']
 }
 let clickThroughKeys = []
+// And Ctrl+wheel from any window (wheelHook.js), up more visible, down less.
+const wheelHook = createWheelHook({
+  spawn,
+  onStep: (step) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:pinOpacityKey', step)
+  },
+  log: (level, text) => (level === 'warn' ? log.warn('window', text) : log.info('window', text))
+})
 function setClickThroughKeys(on) {
   for (const accelerator of clickThroughKeys) globalShortcut.unregister(accelerator)
   clickThroughKeys = []
-  if (!on || !mainWindow || mainWindow.isDestroyed()) return []
+  if (!on || !mainWindow || mainWindow.isDestroyed()) {
+    wheelHook.stop()
+    return []
+  }
+  wheelHook.start()
   for (const [step, accelerators] of Object.entries(CLICK_THROUGH_KEYS)) {
     for (const accelerator of accelerators) {
       let taken

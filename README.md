@@ -667,7 +667,8 @@ like VS Code Live Share:
   off again; unpinning or reloading the window turns it off too. While it is on,
   Ctrl+- and Ctrl++ make Tessel less or more visible and Esc makes it opaque, even
   from the window underneath (a game: it does not get those keys meanwhile);
-  Ctrl+wheel over a pinned Tessel sets its opacity too. A pinned Tessel
+  Ctrl+wheel sets it too, over a pinned Tessel and, with click-through on, from
+  any window (that window does not get the wheel while Ctrl is held). A pinned Tessel
   takes its place on top again by itself when a window pushes it down (Alt+Tab to a
   game that keeps itself on top), without taking the keyboard from that window.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
