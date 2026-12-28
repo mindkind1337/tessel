@@ -203,6 +203,19 @@ describe('the chat view of a terminal pane, closer to the chat pane', () => {
     expect(window.shellApi.agentModel.mock.calls[0][0].command).toContain('--effort medium')
   })
 
+  it('the pane says when its chat covers the terminal: a see-through window hides the terminal under it (windowGlass.js)', async () => {
+    mountPane()
+    await flushPromises()
+    expect(wrapper.find('.pane').classes()).toContain('term-chat-shown')
+    expect(document.querySelector('.pane.term-chat-shown > .term-host')).not.toBeNull()
+  })
+
+  it('the terminal view: the pane does not say so', async () => {
+    mountPane({ chatView: undefined })
+    await flushPromises()
+    expect(wrapper.find('.pane').classes()).not.toContain('term-chat-shown')
+  })
+
   it('a drop or a right-click on the chat view never reaches the terminal under it', async () => {
     mountPane()
     settings.rightClickPaste = true

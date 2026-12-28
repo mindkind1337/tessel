@@ -4425,7 +4425,8 @@ const paneMenuBindings = computed(() => ({
       'needs-you': needsYou,
       highlighted: ctx.highlightId.value === node.id,
       'in-team': !!team,
-      dropping
+      dropping,
+      'term-chat-shown': chatShown || guestChatShown
     }"
     :style="paneStyle"
     :data-pane-id="node.id"

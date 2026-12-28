@@ -75,6 +75,12 @@ export function terminalCoverage(alpha) {
   return 1 - (1 - a) ** 3
 }
 
+// The chat view over a terminal (TerminalPane .term-transcript) shows its
+// pane's background, as the terminal does, and the terminal under it is hidden
+// (the pane's term-chat-shown class): through the faded chat, the terminal's
+// own text showed under the chat's.
+const UNDER_CHAT = ':root.glass .term-transcript { background: transparent !important; } :root.glass .pane.term-chat-shown > .term-host { visibility: hidden; }'
+
 // The opacity glides (the browser animates each background from one opacity to
 // the next: cheap, where a style change a frame would restyle the whole page
 // each time). Not where a highlight moves with the keyboard (menus, lists,
@@ -131,6 +137,6 @@ export function paintGlass(doc = document) {
   const term = withAlpha(cs.getPropertyValue('--term'), 'var(--glass-a3)')
   const panes = term ? ` :root.glass ${TERMINAL_PANES} { background: ${term} !important; }` : '' // i18n-ignore
   const bars = EDITOR_BARS.split(', ').map((s) => `:root.glass ${s}`).join(', ') // i18n-ignore
-  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, 'var(--glass-a)')} !important; }${solid}${panes} ${GLIDE}` // i18n-ignore
+  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, 'var(--glass-a)')} !important; }${solid}${panes} ${UNDER_CHAT} ${GLIDE}` // i18n-ignore
   applyGlassAlpha(doc)
 }
