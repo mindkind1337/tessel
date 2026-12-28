@@ -138,23 +138,29 @@ describe('pinning the window above the others', () => {
     expect(mainWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
     expect(timers.ticks).toHaveLength(1)
     const tick = timers.ticks[0]
-    // Another window in front: back on top, never activated.
+    const raised = () => mainWindow.setAlwaysOnTop.mock.calls.length
+    const pinnedAt = raised()
+    // Another window in front: back on top (the level set again), never
+    // activated, never moved or resized.
     tick()
-    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+    expect(raised()).toBe(pinnedAt + 1)
+    expect(mainWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
     expect(mainWindow.focus).not.toHaveBeenCalled()
+    expect(mainWindow.moveTop).not.toHaveBeenCalled()
     // Tessel in front itself, or minimized: left as it is.
     mainWindow.focused = true
     tick()
     mainWindow.focused = false
     mainWindow.isMinimized = () => true
     tick()
-    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+    expect(raised()).toBe(pinnedAt + 1)
     mainWindow.isMinimized = () => false
     // Unpinned: the guard stops, and a tick left over does nothing.
     handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
+    const unpinnedAt = raised()
     expect(timers.cleared).toBeGreaterThan(0)
     tick()
-    expect(mainWindow.moveTop).toHaveBeenCalledTimes(1)
+    expect(raised()).toBe(unpinnedAt)
   })
 
   it('losing the focus while pinned brings it back on top a moment later; closing the window stops the guard', () => {

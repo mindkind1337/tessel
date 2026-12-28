@@ -6356,16 +6356,18 @@ function cliFocusWindow() {
 // The pin, against windows that push it down: Alt+Tab to a game that makes
 // itself topmost (full screen or borderless), another window put on top.
 // While pinned, Tessel takes its place on top again right after losing the
-// focus and then every PIN_GUARD_MS, without taking the focus (moveTop does
-// not activate), so the window in front keeps the keyboard.
+// focus and then every PIN_GUARD_MS, without taking the focus (setAlwaysOnTop
+// does not activate), so the window in front keeps the keyboard.
 const PIN_LEVEL = 'screen-saver'
 const PIN_GUARD_MS = 1500
 let pinGuard = null
+// Setting the level again puts the window at the top of the windows kept on
+// top, without moving, resizing or activating it (not moveTop: on Windows it
+// passes the window's position and size again, in DIPs).
 function pinBackOnTop() {
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return false
   if (mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFocused()) return false
   mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
-  mainWindow.moveTop()
   return true
 }
 function guardPin(on) {
