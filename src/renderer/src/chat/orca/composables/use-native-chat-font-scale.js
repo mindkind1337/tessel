@@ -67,10 +67,13 @@ export function useNativeChatFontScale(enabled, options = {}) {
       if (!active || typeof window === 'undefined') return
       const surface = target || window
       window.addEventListener('keydown', keydown, true)
+      // Ctrl+wheel here is the chat's, not the pinned window's opacity (App.vue).
+      if (surface.dataset) surface.dataset.ctrlWheel = 'own'
       surface.addEventListener('wheel', wheel, { capture: true, passive: false })
       onCleanup(() => {
         window.removeEventListener('keydown', keydown, true)
         surface.removeEventListener('wheel', wheel, true)
+        if (surface.dataset) delete surface.dataset.ctrlWheel
       })
     },
     { immediate: true, flush: 'sync' },

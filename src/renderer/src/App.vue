@@ -4366,10 +4366,11 @@ function stepPinOpacity(step) {
   }
 }
 // Pinned: Ctrl+wheel anywhere in Tessel sets its opacity (up, more visible),
-// before a terminal scrolls or the page zooms. A Ctrl+wheel something else
-// already took (a chat's text size) is left to it.
+// before a terminal scrolls or the page zooms. The chat in use keeps its own
+// (its text size): this listener is asked first, so the chat says so on itself.
 function pinOpacityWheel(e) {
   if (!settings.alwaysOnTop || !e.ctrlKey || e.altKey || e.metaKey || !e.deltaY || e.defaultPrevented) return
+  if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-ctrl-wheel="own"]')) return
   e.preventDefault()
   e.stopPropagation()
   stepPinOpacity(e.deltaY < 0 ? 'more' : 'less')
@@ -5277,7 +5278,7 @@ function micKeyPressed() {
 let lastMicKey = 0
 async function micKeyAnywhere() {
   const now = Date.now()
-  const held = now - lastMicKey < 400 // the key held down repeats
+  const held = now - lastMicKey < 600 // the key held down repeats (Windows: first after 500 ms)
   lastMicKey = now
   if (held) return
   if (document.hasFocus()) return micKeyPressed()

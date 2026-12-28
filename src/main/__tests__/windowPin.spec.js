@@ -54,7 +54,10 @@ function load({ pinned = false } = {}) {
     register: vi.fn((accelerator, fn) => (globalShortcut.refused.has(accelerator) ? false : (shortcuts.set(accelerator, fn), true))),
     unregister: vi.fn((accelerator) => shortcuts.delete(accelerator))
   }
+  // Tessel's other windows, and the one of its windows that has the focus.
+  const own = { all: [mainWindow], focused: null }
   const ctx = {
+    BrowserWindow: { getAllWindows: () => own.all, getFocusedWindow: () => own.focused },
     setInterval: (fn) => (timers.ticks.push(fn), { unref() {} }),
     clearInterval: () => timers.cleared++,
     globalShortcut,
@@ -75,7 +78,7 @@ function load({ pinned = false } = {}) {
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
-  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent, wheel }
+  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent, wheel, own }
 }
 
 describe('pinning the window above the others', () => {
@@ -141,10 +144,11 @@ describe('pinning the window above the others', () => {
 
   it('a page loading again or gone never leaves the window unclickable', () => {
     const create = slice('function createWindow() {', "mainWindow.on('closed'")
-    expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
+    // The page itself only, not a frame in it (an HTML preview).
+    expect(create).not.toContain("on('did-start-loading'")
     expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
     // Click-through's keys are given back to the system too.
-    expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)\s+setClickThroughKeys\(false\)/)
+    expect(create).toMatch(/on\('did-start-navigation', \(details\) => \{\s+if \(!details \|\| !details\.isMainFrame \|\| details\.isSameDocument\) return\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)\s+setClickThroughKeys\(false\)/)
     expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)\s+setClickThroughKeys\(false\)/)
     expect(slice("mainWindow.on('closed', () => {", 'mainWindow = null')).toContain('setClickThroughKeys(false)')
   })
@@ -207,6 +211,25 @@ describe('pinning the window above the others', () => {
     expect(timers.cleared).toBeGreaterThan(0)
     tick()
     expect(raised()).toBe(unpinnedAt)
+  })
+
+  it("a PDF's own window is pinned with Tessel, and Tessel is never put over the one in use", () => {
+    const { handlers, webContents, mainWindow, timers, own } = load()
+    const pdf = { isDestroyed: () => false, getParentWindow: () => null, setAlwaysOnTop: vi.fn() }
+    const dialog = { isDestroyed: () => false, getParentWindow: () => mainWindow, setAlwaysOnTop: vi.fn() }
+    own.all.push(pdf, dialog)
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, true)
+    expect(pdf.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
+    expect(dialog.setAlwaysOnTop).not.toHaveBeenCalled()
+    const raised = mainWindow.setAlwaysOnTop.mock.calls.length
+    own.focused = pdf
+    timers.ticks[0]()
+    expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised)
+    own.focused = null
+    timers.ticks[0]()
+    expect(mainWindow.setAlwaysOnTop.mock.calls.length).toBe(raised + 1)
+    handlers['window:setAlwaysOnTop']({ sender: webContents }, false)
+    expect(pdf.setAlwaysOnTop).toHaveBeenLastCalledWith(false)
   })
 
   it('losing the focus while pinned brings it back on top a moment later; closing the window stops the guard', () => {

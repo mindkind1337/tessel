@@ -43,6 +43,9 @@ export function createLiveTalk({ deliver, exists, failed, fetchImpl = (...a) => 
       after = (await ask('/', null, 1500)).ears.n
       await ask('/listen', { on: true })
     } catch {
+      // Asked for another pane while it listened for one: that one's follow
+      // ended above, so it no longer listens either.
+      if (mine === run && live.paneId) await stop()
       return false
     }
     if (mine !== run) return true
@@ -81,6 +84,7 @@ export function createLiveTalk({ deliver, exists, failed, fetchImpl = (...a) => 
     let misses = 0
     while (mine === run) {
       let news
+      const asked = Date.now()
       try {
         news = await ask(`/heard?after=${after}&seen=${seen}&wait=15`, null, 25000) // i18n-ignore
         misses = 0
@@ -95,8 +99,8 @@ export function createLiveTalk({ deliver, exists, failed, fetchImpl = (...a) => 
       if (mine !== run) return
       if (!exists(live.paneId)) return stop()
       for (const { n, text } of news.said || []) {
-        after = Math.max(after, n)
-        deliver(live.paneId, text)
+        if (Number.isFinite(n)) after = Math.max(after, n)
+        if (typeof text === 'string' && text.trim()) deliver(live.paneId, text)
       }
       if (!news.on) {
         const reason = news.error || ''
@@ -105,6 +109,9 @@ export function createLiveTalk({ deliver, exists, failed, fetchImpl = (...a) => 
       }
       seen = news.seen || ''
       live.state = !news.ready ? 'starting' : news.talking ? 'hearing' : 'listening'
+      // It answers when there is news, or after 15 s. One that answers at once
+      // each time would be asked without end: a few times a second at most.
+      if (Date.now() - asked < 200) await pause(200)
     }
   }
 

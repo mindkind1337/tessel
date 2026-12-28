@@ -275,6 +275,12 @@ describe("the toolbar's pin", () => {
     const plain = event({ ctrlKey: false })
     wheel.fn(plain)
     wheel.fn(event({ defaultPrevented: true }))
+    // The chat in use sets its text size with it.
+    const chat = document.createElement('div')
+    chat.dataset.ctrlWheel = 'own'
+    const inChat = event({ target: chat.appendChild(document.createElement('p')) })
+    wheel.fn(inChat)
+    expect(inChat.preventDefault).not.toHaveBeenCalled()
     expect(state.pinOpacity).toBe(0.5)
     expect(plain.preventDefault).not.toHaveBeenCalled()
     state.alwaysOnTop = false

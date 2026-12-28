@@ -14,7 +14,7 @@ function fakeSpawn() {
     child.stdout = new EventEmitter()
     child.stdout.setEncoding = vi.fn()
     child.stderr = new EventEmitter()
-    child.stdin = { end: vi.fn() }
+    child.stdin = Object.assign(new EventEmitter(), { end: vi.fn() })
     child.kill = vi.fn(() => child.emit('exit', null))
     children.push(child)
     return child
@@ -71,6 +71,12 @@ describe('the Ctrl+wheel helper', () => {
     hook.stop()
     expect(hook.start()).toBe(true)
     expect(spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('its input failing as it closes (the helper just died) is not an uncaught error', () => {
+    const { spawn, children } = fakeSpawn()
+    createWheelHook({ spawn, onStep: vi.fn(), platform: 'win32' }).start()
+    expect(() => children[0].stdin.emit('error', new Error('EPIPE'))).not.toThrow()
   })
 
   it('a helper that ends or cannot start on its own is forgotten, so the next start makes a new one', () => {

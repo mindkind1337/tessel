@@ -91,6 +91,9 @@ export function createWheelHook({ spawn, onStep, log = () => {}, platform = proc
       return false
     }
     child = c
+    // Closing the input of a helper that just died: an 'error' nobody listens to
+    // would be an uncaught one in the main process.
+    if (c.stdin && c.stdin.on) c.stdin.on('error', () => {})
     let rest = ''
     c.stdout.setEncoding('utf8')
     c.stdout.on('data', (text) => {

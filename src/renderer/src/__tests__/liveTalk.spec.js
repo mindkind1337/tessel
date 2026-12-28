@@ -53,6 +53,26 @@ describe('live talk', () => {
     expect(await t.toggle('p1')).toBe(false)
     expect(t.live.state).toBe('off')
   })
+  it('moved to another pane while the program is gone: off everywhere, not left on for the first', async () => {
+    const p = program()
+    let there = true
+    const t = talk({ fetchImpl: (url, o) => (there ? p.fetchImpl(url, o) : Promise.reject(new TypeError('Failed to fetch'))) })
+    await t.toggle('p1')
+    expect(t.live.paneId).toBe('p1')
+    there = false
+    expect(await t.toggle('p2')).toBe(false)
+    expect(t.live).toMatchObject({ paneId: null, state: 'off' })
+  })
+  it('a program that answers at once each time is asked a few times a second at most; only words are sent', async () => {
+    const p = program([{ on: true, ready: true, said: [{ n: 8, text: { x: 1 } }, { n: 9, text: '  ' }] }])
+    const pause = vi.fn(() => new Promise(() => {}))
+    const t = talk(p, { pause })
+    await t.toggle('p1')
+    await flush()
+    expect(pause).toHaveBeenCalledWith(200)
+    expect(p.calls.filter((c) => c.startsWith('/heard'))).toHaveLength(1)
+    expect(t.deliver).not.toHaveBeenCalled()
+  })
   it('stops when its pane is gone: nothing is sent anywhere', async () => {
     const p = program([{ on: true, ready: true, seen: '110', said: [{ n: 8, text: 'perdu' }] }])
     const t = talk(p, { exists: () => false })

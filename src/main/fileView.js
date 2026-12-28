@@ -73,7 +73,8 @@ export function readImageForView(file, { maxBytes } = {}) {
 
 // A PDF in its own window: Chromium's viewer (zoom, search, print). The page
 // gets no preload and no Node; it can only show the file.
-export function openPdfWindow(BrowserWindow, file, { icon } = {}) {
+// opened(win): told of the window (above the others when Tessel is pinned).
+export function openPdfWindow(BrowserWindow, file, { icon, opened } = {}) {
   const { error } = statFile(file)
   if (error) return { ok: false, error }
   if (fileKind(file) !== 'pdf') return { ok: false, error: t('main.file.notPdf', 'Not a PDF.') }
@@ -93,5 +94,6 @@ export function openPdfWindow(BrowserWindow, file, { icon } = {}) {
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.loadURL(url)
+  if (opened) opened(win)
   return { ok: true }
 }

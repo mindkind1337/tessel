@@ -4645,7 +4645,7 @@ ipcMain.handle('preview:url', async (event, q) => {
   }
 })
 ipcMain.handle('files:openPdf', (_evt, file) =>
-  localOnlyFor('files:openPdf', file) ? guestFs().localOnly() : isRemotePath(file) ? remoteFs.remoteOnly() : openPdfWindow(BrowserWindow, file, { icon: fs.existsSync(appIconPath()) ? appIconPath() : null })
+  localOnlyFor('files:openPdf', file) ? guestFs().localOnly() : isRemotePath(file) ? remoteFs.remoteOnly() : openPdfWindow(BrowserWindow, file, { icon: fs.existsSync(appIconPath()) ? appIconPath() : null, opened: pinWith })
 )
 
 // Tessel's code editor (editorFiles.js): read, write (atomic), the last
@@ -6190,7 +6190,10 @@ function createWindow() {
   win.webContents.on('did-finish-load', pageDidLoad)
   // Click-through (the pinned window's toggle) ends with the page that asked
   // for it: a page loading again or gone never leaves the window unclickable.
-  win.webContents.on('did-start-loading', () => {
+  // Only the page itself: did-start-loading also came for a frame in it (an
+  // HTML preview), which ended the mode while its button still said on.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (!details || !details.isMainFrame || details.isSameDocument) return
     if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
     setClickThroughKeys(false)
   })
@@ -6395,8 +6398,15 @@ let pinGuard = null
 function pinBackOnTop() {
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isAlwaysOnTop()) return false
   if (mainWindow.isMinimized() || !mainWindow.isVisible() || mainWindow.isFocused()) return false
+  // One of Tessel's own windows is used (a PDF): never put over it.
+  if (BrowserWindow.getFocusedWindow()) return false
   mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
   return true
+}
+// A separate window of Tessel's is pinned as the main one is.
+function pinWith(win) {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()) win.setAlwaysOnTop(true, PIN_LEVEL)
+  else win.setAlwaysOnTop(false)
 }
 function guardPin(on) {
   if (pinGuard) clearInterval(pinGuard)
@@ -6412,6 +6422,8 @@ ipcMain.handle('window:setAlwaysOnTop', (event, on) => {
   if (on === true) mainWindow.setAlwaysOnTop(true, PIN_LEVEL)
   else mainWindow.setAlwaysOnTop(false)
   guardPin(on === true)
+  // Tessel's separate windows (a PDF) too: they would stay under it.
+  for (const w of BrowserWindow.getAllWindows()) if (w !== mainWindow && !w.isDestroyed() && !w.getParentWindow()) pinWith(w)
   return mainWindow.isAlwaysOnTop()
 })
 // The pinned window's see-through slider (Settings: pinOpacity): the whole
