@@ -6167,9 +6167,11 @@ function createWindow() {
   // for it: a page loading again or gone never leaves the window unclickable.
   win.webContents.on('did-start-loading', () => {
     if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+    setClickThroughKeys(false)
   })
   win.webContents.on('render-process-gone', () => {
     if (!win.isDestroyed()) win.setIgnoreMouseEvents(false)
+    setClickThroughKeys(false)
   })
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -6236,6 +6238,7 @@ function createWindow() {
   mainWindow.on('blur', () => setTimeout(pinBackOnTop, 150))
   mainWindow.on('closed', () => {
     guardPin(false)
+    setClickThroughKeys(false)
     mainWindow = null
     automations.setWindowReady(false)
     cliBridge.windowGone()
@@ -6416,6 +6419,40 @@ ipcMain.handle('window:setClickThrough', (event, on) => {
   if (!fromMainWindow(event)) return false
   mainWindow.setIgnoreMouseEvents(on === true, { forward: true })
   return on === true
+})
+// Clicks through Tessel, its keys: the window underneath has the keyboard (a
+// game), so they are the system's while the mode is on (the renderer turns
+// them on and off with it): Ctrl+- less visible, Ctrl++ (Ctrl+=, numpad +)
+// more visible, Esc back to opaque. The window underneath does not get them
+// meanwhile. -> the accelerators taken (one held by another app is left out).
+const CLICK_THROUGH_KEYS = {
+  less: ['CommandOrControl+-', 'CommandOrControl+numsub'],
+  more: ['CommandOrControl+=', 'CommandOrControl+Plus', 'CommandOrControl+numadd'],
+  reset: ['Escape']
+}
+let clickThroughKeys = []
+function setClickThroughKeys(on) {
+  for (const accelerator of clickThroughKeys) globalShortcut.unregister(accelerator)
+  clickThroughKeys = []
+  if (!on || !mainWindow || mainWindow.isDestroyed()) return []
+  for (const [step, accelerators] of Object.entries(CLICK_THROUGH_KEYS)) {
+    for (const accelerator of accelerators) {
+      let taken
+      try {
+        taken = globalShortcut.register(accelerator, () => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:pinOpacityKey', step)
+        })
+      } catch {
+        taken = false
+      }
+      if (taken) clickThroughKeys.push(accelerator)
+    }
+  }
+  return clickThroughKeys.slice()
+}
+ipcMain.handle('window:setClickThroughKeys', (event, on) => {
+  if (!fromMainWindow(event)) return []
+  return setClickThroughKeys(on === true)
 })
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),

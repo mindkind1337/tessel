@@ -30,6 +30,12 @@ describe("the toolbar's pin", () => {
     const glass = reactive({ active: glassActive, alpha: 1 })
     const paintGlass = vi.fn()
     const setClickThrough = vi.fn()
+    const setClickThroughKeys = vi.fn()
+    // Click-through's keys from the main process, and the window's listeners.
+    const keys = { send: null, off: vi.fn() }
+    const onPinOpacityKey = vi.fn((cb) => ((keys.send = cb), keys.off))
+    const listeners = {}
+    const mounted = []
     const openMenu = ref(null)
     const ctx = {
       settings: state,
@@ -37,16 +43,22 @@ describe("the toolbar's pin", () => {
       computed,
       ref,
       onBeforeUnmount: () => {},
+      onMounted: (fn) => mounted.push(fn),
       passesClicks,
       openMenu,
       document,
       glass,
       paintGlass,
-      window: { shellApi: { setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough } }
+      window: {
+        shellApi: { setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, onPinOpacityKey },
+        addEventListener: (name, fn, opts) => (listeners[name] = { fn, opts }),
+        removeEventListener: (name) => delete listeners[name]
+      }
     }
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
-    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, openMenu, glass, paintGlass }
+    for (const fn of mounted) fn()
+    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, keys, listeners, openMenu, glass, paintGlass }
   }
 
   it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
@@ -152,6 +164,65 @@ describe("the toolbar's pin", () => {
     setClickThrough.mockClear()
     move('term')
     expect(setClickThrough).not.toHaveBeenCalled()
+  })
+
+  it('click-through turns its keys on and off with it (Ctrl+-, Ctrl++, Esc work from the window underneath)', async () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 1, theme: 'classic', glassWindow: false })
+    const { ctx, setClickThroughKeys } = load(state)
+    ctx.toggleClickThrough()
+    await nextTick()
+    expect(setClickThroughKeys).toHaveBeenLastCalledWith(true)
+    ctx.toggleClickThrough()
+    await nextTick()
+    expect(setClickThroughKeys).toHaveBeenLastCalledWith(false)
+    // Unpinned while on: given back too.
+    ctx.toggleClickThrough()
+    await nextTick()
+    state.alwaysOnTop = false
+    await nextTick()
+    await nextTick()
+    expect(setClickThroughKeys).toHaveBeenLastCalledWith(false)
+  })
+
+  it('those keys step the opacity by 5%: less, more, Esc back to opaque; never under 20%; unpinned, nothing', () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.5, theme: 'classic', glassWindow: false })
+    const { keys } = load(state)
+    keys.send('less')
+    expect(state.pinOpacity).toBe(0.45)
+    keys.send('more')
+    keys.send('more')
+    expect(state.pinOpacity).toBe(0.55)
+    keys.send('reset')
+    expect(state.pinOpacity).toBe(1)
+    state.pinOpacity = 0.2
+    keys.send('less')
+    expect(state.pinOpacity).toBe(0.2)
+    state.alwaysOnTop = false
+    keys.send('more')
+    expect(state.pinOpacity).toBe(0.2)
+  })
+
+  it('pinned, Ctrl+wheel sets the opacity (up, more visible) before a terminal scrolls; a plain wheel, or one already taken, is left alone', () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.5, theme: 'classic', glassWindow: false })
+    const { listeners } = load(state)
+    const wheel = listeners.wheel
+    expect(wheel.opts).toEqual({ capture: true, passive: false })
+    const event = (over) => ({ ctrlKey: true, altKey: false, metaKey: false, deltaY: -100, defaultPrevented: false, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over })
+    const up = event()
+    wheel.fn(up)
+    expect(state.pinOpacity).toBe(0.55)
+    expect(up.preventDefault).toHaveBeenCalled()
+    expect(up.stopPropagation).toHaveBeenCalled()
+    wheel.fn(event({ deltaY: 100 }))
+    expect(state.pinOpacity).toBe(0.5)
+    const plain = event({ ctrlKey: false })
+    wheel.fn(plain)
+    wheel.fn(event({ defaultPrevented: true }))
+    expect(state.pinOpacity).toBe(0.5)
+    expect(plain.preventDefault).not.toHaveBeenCalled()
+    state.alwaysOnTop = false
+    wheel.fn(event())
+    expect(state.pinOpacity).toBe(0.5)
   })
 
   // The pin group: the pin, and while pinned its slider and click-through.

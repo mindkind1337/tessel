@@ -4290,6 +4290,33 @@ function setPinOpacity(percent) {
   const n = Number(percent)
   if (Number.isFinite(n)) settings.pinOpacity = Math.min(100, Math.max(20, Math.round(n))) / 100
 }
+// A step of the pinned window's opacity, from click-through's keys (Ctrl+-,
+// Ctrl++, Esc: back to opaque) or Ctrl+wheel: 'less' | 'more' | 'reset'.
+const PIN_OPACITY_STEP = 5
+function stepPinOpacity(step) {
+  if (!settings.alwaysOnTop) return
+  if (step === 'reset') setPinOpacity(100)
+  else if (step === 'more' || step === 'less') setPinOpacity(pinOpacityPercent.value + (step === 'more' ? PIN_OPACITY_STEP : -PIN_OPACITY_STEP))
+}
+// Pinned: Ctrl+wheel anywhere in Tessel sets its opacity (up, more visible),
+// before a terminal scrolls or the page zooms. A Ctrl+wheel something else
+// already took (a chat's text size) is left to it.
+function pinOpacityWheel(e) {
+  if (!settings.alwaysOnTop || !e.ctrlKey || e.altKey || e.metaKey || !e.deltaY || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopPropagation()
+  stepPinOpacity(e.deltaY < 0 ? 'more' : 'less')
+}
+let offPinOpacityKey = null
+onMounted(() => {
+  window.addEventListener('wheel', pinOpacityWheel, { capture: true, passive: false })
+  if (window.shellApi.onPinOpacityKey) offPinOpacityKey = window.shellApi.onPinOpacityKey(stepPinOpacity)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('wheel', pinOpacityWheel, { capture: true })
+  if (offPinOpacityKey) offPinOpacityKey()
+  offPinOpacityKey = null
+})
 watch(
   () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1),
   (opacity) => {
@@ -4335,6 +4362,8 @@ function toggleClickThrough() {
   clickThrough.value = !clickThrough.value
 }
 watch(clickThrough, (on) => {
+  // Its keys (Ctrl+-, Ctrl++, Esc) work from the window underneath too.
+  if (window.shellApi.setClickThroughKeys) window.shellApi.setClickThroughKeys(on)
   if (on) document.addEventListener('mousemove', clickThroughMove, true)
   else {
     document.removeEventListener('mousemove', clickThroughMove, true)
@@ -4351,6 +4380,7 @@ watch(
 onBeforeUnmount(() => {
   document.removeEventListener('mousemove', clickThroughMove, true)
   letClicksPass(false)
+  if (window.shellApi.setClickThroughKeys) window.shellApi.setClickThroughKeys(false)
 })
 
 function applyGrid(v) {
@@ -15266,7 +15296,7 @@ onBeforeUnmount(() => {
             <label
               class="tb-opacity"
               data-test="pin-opacity"
-              :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left to see through Tessel.', { percent: pinOpacityPercent })"
+              :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left, or Ctrl+wheel, to see through Tessel.', { percent: pinOpacityPercent })"
             >
               <input
                 type="range"
@@ -15284,7 +15314,7 @@ onBeforeUnmount(() => {
               class="tb-icon"
               :class="{ on: clickThrough }"
               data-test="click-through"
-              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable)')"
+              :title="clickThrough ? t('app.toolbar.clickThroughOn', 'Clicks go to the window underneath, except on this bar. Ctrl+- / Ctrl++: less / more visible, Esc: opaque, even from that window. Click to stop.') : t('app.toolbar.clickThroughOff', 'Let clicks go to the window underneath (this bar stays clickable; Ctrl+- / Ctrl++ / Esc then set the opacity from any window)')"
               :aria-label="t('app.toolbar.clickThrough', 'Clicks through Tessel')"
               :aria-pressed="clickThrough"
               @click="toggleClickThrough"

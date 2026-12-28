@@ -19,7 +19,8 @@ function slice(from, to) {
 function load({ pinned = false } = {}) {
   let onTop = pinned
   const calls = []
-  const webContents = {}
+  const sent = []
+  const webContents = { send: (channel, value) => sent.push([channel, value]) }
   const mainWindow = {
     webContents,
     isDestroyed: () => false,
@@ -45,9 +46,17 @@ function load({ pinned = false } = {}) {
   const saved = {}
   // The pin guard's interval, run by hand.
   const timers = { ticks: [], cleared: 0 }
+  // The system-wide keys: one held by another app is refused.
+  const shortcuts = new Map()
+  const globalShortcut = {
+    refused: new Set(),
+    register: vi.fn((accelerator, fn) => (globalShortcut.refused.has(accelerator) ? false : (shortcuts.set(accelerator, fn), true))),
+    unregister: vi.fn((accelerator) => shortcuts.delete(accelerator))
+  }
   const ctx = {
     setInterval: (fn) => (timers.ticks.push(fn), { unref() {} }),
     clearInterval: () => timers.cleared++,
+    globalShortcut,
     mainWindow,
     ipcMain: { handle: (name, fn) => (handlers[name] = fn) },
     fromMainWindow: (event) => event.sender === webContents,
@@ -61,7 +70,7 @@ function load({ pinned = false } = {}) {
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
-  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers }
+  return { ctx, mainWindow, handlers, calls, onTop: () => onTop, webContents, timers, shortcuts, globalShortcut, sent }
 }
 
 describe('pinning the window above the others', () => {
@@ -129,6 +138,35 @@ describe('pinning the window above the others', () => {
     const create = slice('function createWindow() {', "mainWindow.on('closed'")
     expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
     expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)/)
+    // Click-through's keys are given back to the system too.
+    expect(create).toMatch(/on\('did-start-loading', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)\s+setClickThroughKeys\(false\)/)
+    expect(create).toMatch(/on\('render-process-gone', \(\) => \{\s+if \(!win\.isDestroyed\(\)\) win\.setIgnoreMouseEvents\(false\)\s+setClickThroughKeys\(false\)/)
+    expect(slice("mainWindow.on('closed', () => {", 'mainWindow = null')).toContain('setClickThroughKeys(false)')
+  })
+
+  it("click-through keys: Ctrl+- / Ctrl++ / Esc are the system's while the mode is on, and tell the page; given back when it goes off", () => {
+    const { handlers, webContents, shortcuts, globalShortcut, sent } = load({ pinned: true })
+    globalShortcut.refused.add('CommandOrControl+numadd')
+    const taken = handlers['window:setClickThroughKeys']({ sender: webContents }, true)
+    // One held by another app is left out, the others are taken.
+    expect(taken).toEqual(['CommandOrControl+-', 'CommandOrControl+numsub', 'CommandOrControl+=', 'CommandOrControl+Plus', 'Escape'])
+    shortcuts.get('CommandOrControl+-')()
+    shortcuts.get('CommandOrControl+Plus')()
+    shortcuts.get('Escape')()
+    expect(sent).toEqual([
+      ['window:pinOpacityKey', 'less'],
+      ['window:pinOpacityKey', 'more'],
+      ['window:pinOpacityKey', 'reset']
+    ])
+    // Turned on again: nothing taken twice.
+    handlers['window:setClickThroughKeys']({ sender: webContents }, true)
+    expect(shortcuts.size).toBe(5)
+    // Off: every key given back.
+    expect(handlers['window:setClickThroughKeys']({ sender: webContents }, false)).toEqual([])
+    expect(shortcuts.size).toBe(0)
+    // Only the main window asks.
+    expect(handlers['window:setClickThroughKeys']({ sender: {} }, true)).toEqual([])
+    expect(shortcuts.size).toBe(0)
   })
 
   it('pinned, Tessel takes its place on top again when a window pushes it down (Alt+Tab to a game), without taking the focus', () => {

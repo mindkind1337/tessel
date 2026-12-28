@@ -1035,6 +1035,14 @@ const api = {
   setWindowGlass: (on) => ipcRenderer.invoke('window:setGlass', on === true),
   // Clicks go to the window underneath (true) or to Tessel again (false).
   setClickThrough: (on) => ipcRenderer.invoke('window:setClickThrough', on === true),
+  // Click-through's keys (Ctrl+-, Ctrl++, Esc), the system's while that mode is on -> the keys taken.
+  setClickThroughKeys: (on) => ipcRenderer.invoke('window:setClickThroughKeys', on === true),
+  // One of those keys pressed: cb('less' | 'more' | 'reset'). Returns an unsubscribe function.
+  onPinOpacityKey: (cb) => {
+    const handler = (_e, step) => cb(step)
+    ipcRenderer.on('window:pinOpacityKey', handler)
+    return () => ipcRenderer.removeListener('window:pinOpacityKey', handler)
+  },
 
   // Subscriptions return an unsubscribe function.
   onData: (cb) => onShared('pty:data', cb),
