@@ -498,7 +498,7 @@
       "pinOnHint": "Comme l'épingle de la barre du haut. Gardé pour le prochain démarrage.",
       "opacity": "Opacité une fois épinglée",
       "opacityHint": "Seuls les fonds pâlissent : le texte et la barre du haut restent tels quels. Sans l'épingle, Tessel est toujours opaque.",
-      "glassRestart": "Redémarrez Tessel une fois : d'ici là, toute la fenêtre pâlit, la barre du haut aussi.",
+      "glassRestart": "Redémarrez Tessel une fois pour voir à travers : d'ici là, il reste opaque.",
       "step": "Palier d'opacité",
       "stepHint": "De combien elle change à chaque coup de Ctrl+molette, ou à chaque raccourci.",
       "keys": "Raccourcis pendant les clics à travers",

@@ -4404,24 +4404,38 @@ onBeforeUnmount(() => {
   if (offPinOpacityKey) offPinOpacityKey()
   offPinOpacityKey = null
 })
-// The opacity shown glides to the one asked (slider, keys, Ctrl+wheel):
-// OPACITY_EASE of the way at each frame, so a step takes a few frames, without
-// a jump (the whole window's opacity, cheap at every frame). A see-through
-// window (windowGlass.js) fades only its backgrounds, the text keeps all
-// its opacity (windowGlass.js: two CSS variables, and the browser glides).
-const OPACITY_EASE = 0.35
+// Only the backgrounds of a see-through window fade (windowGlass.js: two CSS
+// variables, and the browser glides), never the whole window: the text and the
+// top bar keep all their opacity. Every change restyles the whole page (some
+// 120 ms here), so one a frame at most, the latest asked. A window not made
+// see-through yet (before the first pin's restart) stays opaque, and says so.
 let shownOpacity = null
 let opacityFrame = 0
-let glassWindowOpaque = false
+let restartAskedAt = 0
+const RESTART_ASK_MS = 20000
 const pinOpacityTarget = () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1)
 function showOpacity(value) {
+  // Once: a page loaded again in a window an older Tessel had faded whole.
+  if (shownOpacity === null && window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(1)
   shownOpacity = value
   if (glass.active) {
-    if (!glassWindowOpaque && window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(1)
-    glassWindowOpaque = true
     glass.alpha = value
     applyGlassAlpha()
-  } else if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(value)
+  } else if (value < 1) askGlassRestart()
+}
+function askGlassRestart() {
+  if (Date.now() - restartAskedAt < RESTART_ASK_MS) return
+  restartAskedAt = Date.now()
+  showToast(t('app.toolbar.glassRestart', 'Restart Tessel once to see through it. Your terminals and agents keep running.'), {
+    timeout: RESTART_ASK_MS,
+    action: {
+      label: t('app.toolbar.glassRestartNow', 'Restart'),
+      run: () =>
+        restartDevNow((r) => {
+          if (!r.ok && r.reason !== 'cancelled') showToast(t('app.toolbar.glassRestartFailed', 'Tessel could not restart by itself: close it and open it again.'), { kind: 'error' })
+        })
+    }
+  })
 }
 function easeOpacity() {
   if (shownOpacity === null || typeof requestAnimationFrame !== 'function') {
@@ -4429,28 +4443,10 @@ function easeOpacity() {
     return
   }
   if (opacityFrame) return
-  // A see-through window: every change restyles the whole page (some 120 ms
-  // here), so one change per frame at most, the latest asked; the glide is the
-  // browser's (a transition on the backgrounds, windowGlass.js).
-  if (glass.active) {
-    opacityFrame = requestAnimationFrame(() => {
-      opacityFrame = 0
-      showOpacity(pinOpacityTarget())
-    })
-    return
-  }
-  const frame = () => {
-    const goal = pinOpacityTarget()
-    const next = shownOpacity + (goal - shownOpacity) * OPACITY_EASE
-    if (Math.abs(goal - next) < 0.004) {
-      opacityFrame = 0
-      showOpacity(goal)
-      return
-    }
-    showOpacity(next)
-    opacityFrame = requestAnimationFrame(frame)
-  }
-  opacityFrame = requestAnimationFrame(frame)
+  opacityFrame = requestAnimationFrame(() => {
+    opacityFrame = 0
+    showOpacity(pinOpacityTarget())
+  })
 }
 watch(pinOpacityTarget, easeOpacity, { immediate: true })
 // The theme's colours read again once it is applied (a palette theme sets

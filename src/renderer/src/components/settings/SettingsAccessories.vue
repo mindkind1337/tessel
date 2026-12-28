@@ -70,7 +70,7 @@ function toggleButton(id) {
           <label class="set-label" for="settings-pin-opacity">
             {{ t('settings.accessories.opacity', 'Opacity while pinned') }}
             <span class="set-hint">{{ t('settings.accessories.opacityHint', 'Only the backgrounds fade: the text and the top bar stay as they are. Not pinned, Tessel is always opaque.') }}</span>
-            <span v-if="glassRestart" class="set-hint" data-test="glass-restart">{{ t('settings.accessories.glassRestart', 'Restart Tessel once: until then the whole window fades, the top bar too.') }}</span>
+            <span v-if="glassRestart" class="set-hint" data-test="glass-restart">{{ t('settings.accessories.glassRestart', 'Restart Tessel once to see through it: until then it stays opaque.') }}</span>
           </label>
           <div class="set-inline">
             <input

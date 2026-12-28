@@ -30,6 +30,8 @@ describe("the toolbar's pin", () => {
     const glass = reactive({ active: glassActive, alpha: 1 })
     const paintGlass = vi.fn()
     const applyGlassAlpha = vi.fn()
+    const showToast = vi.fn()
+    const restartDevNow = vi.fn()
     const setClickThrough = vi.fn()
     const setClickThroughKeys = vi.fn()
     // Click-through's keys from the main process, and the window's listeners.
@@ -53,6 +55,9 @@ describe("the toolbar's pin", () => {
       glass,
       paintGlass,
       applyGlassAlpha,
+      showToast,
+      restartDevNow,
+      t: (_key, text) => text,
       // Animation frames run by hand when given; none: shown at once.
       ...(frames ? { requestAnimationFrame: (fn) => (frames.push(fn), frames.length), cancelAnimationFrame: () => {} } : {}),
       window: {
@@ -64,7 +69,7 @@ describe("the toolbar's pin", () => {
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
     for (const fn of mounted) fn()
-    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, keys, listeners, openMenu, dialog, glass, paintGlass, applyGlassAlpha }
+    return { ctx, setAlwaysOnTop, setWindowOpacity, setWindowGlass, setClickThrough, setClickThroughKeys, keys, listeners, openMenu, dialog, glass, paintGlass, applyGlassAlpha, showToast, restartDevNow }
   }
 
   it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
@@ -81,16 +86,16 @@ describe("the toolbar's pin", () => {
     expect(setAlwaysOnTop).toHaveBeenLastCalledWith(true)
   })
 
-  it('pinned, the slider makes the whole window see-through; unpinned, it is opaque again', async () => {
+  it('pinned, the slider makes Tessel see-through; unpinned, it is opaque again', async () => {
     const state = reactive({ alwaysOnTop: true, pinOpacity: 0.6 })
-    const { ctx, setWindowOpacity } = load(state)
+    const { ctx, glass } = load(state, { glassActive: true })
     // A window saved pinned at 60% comes back at 60%.
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.6)
+    expect(glass.alpha).toBe(0.6)
     expect(vm.runInContext('pinOpacityPercent.value', ctx)).toBe(60)
     ctx.setPinOpacity('35')
     await nextTick()
     expect(state.pinOpacity).toBe(0.35)
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.35)
+    expect(glass.alpha).toBe(0.35)
     // Never below 20% nor above 100%; nonsense is ignored.
     ctx.setPinOpacity(5)
     expect(state.pinOpacity).toBe(0.2)
@@ -103,11 +108,11 @@ describe("the toolbar's pin", () => {
     // Unpinned: opaque, the slider's value kept for the next pin.
     state.alwaysOnTop = false
     await nextTick()
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
+    expect(glass.alpha).toBe(1)
     expect(state.pinOpacity).toBe(0.45)
     state.alwaysOnTop = true
     await nextTick()
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.45)
+    expect(glass.alpha).toBe(0.45)
   })
 
   it('a window made see-through: the slider fades the backgrounds only, the window itself stays opaque', async () => {
@@ -131,35 +136,26 @@ describe("the toolbar's pin", () => {
     expect(glass.alpha).toBe(1)
   })
 
-  it('the whole window: a change of opacity glides there in a few frames, no jump; a new target meanwhile is followed', async () => {
-    const frames = []
-    const run = () => frames.splice(0).forEach((fn) => fn())
-    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.2, theme: 'classic', glassWindow: false })
-    const { ctx, setWindowOpacity } = load(state, { frames })
-    // At launch: shown at once.
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.2)
+  it('a window not made see-through yet never fades: it stays opaque and offers to restart, once', async () => {
+    const state = reactive({ alwaysOnTop: false, pinOpacity: 1, theme: 'classic', glassWindow: false })
+    const { ctx, setWindowOpacity, showToast, restartDevNow } = load(state)
+    state.alwaysOnTop = true
+    await nextTick()
+    expect(showToast).not.toHaveBeenCalled()
     ctx.setPinOpacity(60)
     await nextTick()
-    const seen = []
-    for (let i = 0; i < 40 && frames.length; i++) {
-      run()
-      seen.push(setWindowOpacity.mock.calls.at(-1)[0])
-    }
-    // Every frame a bit closer, never past it, and there in well under 20 frames.
-    expect(seen.length).toBeGreaterThan(3)
-    expect(seen.length).toBeLessThan(20)
-    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1])
-    expect(seen.at(-1)).toBe(0.6)
-    expect(seen.every((a) => a <= 0.6)).toBe(true)
-    // A new target halfway: one glide, toward the new value.
-    ctx.setPinOpacity(20)
+    ctx.setPinOpacity(30)
     await nextTick()
-    run()
-    ctx.setPinOpacity(100)
-    await nextTick()
-    for (let i = 0; i < 40 && frames.length; i++) run()
-    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
-    expect(frames).toHaveLength(0)
+    expect(setWindowOpacity.mock.calls.every(([value]) => value === 1)).toBe(true)
+    expect(showToast).toHaveBeenCalledTimes(1)
+    showToast.mock.calls[0][1].action.run()
+    expect(restartDevNow).toHaveBeenCalledTimes(1)
+    const answer = restartDevNow.mock.calls[0][0]
+    answer({ ok: true })
+    answer({ ok: false, reason: 'cancelled' })
+    expect(showToast).toHaveBeenCalledTimes(1)
+    answer({ ok: false, reason: 'spawn' })
+    expect(showToast.mock.calls[1][1]).toEqual({ kind: 'error' })
   })
 
   it('a see-through window: one change a frame at most, the latest asked (the browser glides it); never a frame per step of a glide', async () => {
