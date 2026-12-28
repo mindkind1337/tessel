@@ -5,8 +5,8 @@ import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
 import vm from 'vm'
 import { join } from 'path'
-import { reactive, watch, nextTick } from 'vue'
-import { settings } from '../settings'
+import { reactive, watch, computed, nextTick } from 'vue'
+import { settings, loadSettings } from '../settings'
 
 const source = fs.readFileSync(join(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 function slice(from, to) {
@@ -21,12 +21,18 @@ describe("the toolbar's pin", () => {
     expect(settings.alwaysOnTop).toBe(false)
   })
 
-  it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
-    const state = reactive({ alwaysOnTop: true })
+  function load(state) {
     const setAlwaysOnTop = vi.fn()
-    const ctx = { settings: state, watch, window: { shellApi: { setAlwaysOnTop } } }
+    const setWindowOpacity = vi.fn()
+    const ctx = { settings: state, watch, computed, window: { shellApi: { setAlwaysOnTop, setWindowOpacity } } }
     vm.createContext(ctx)
     vm.runInContext(slice('function toggleAlwaysOnTop() {', 'function applyGrid('), ctx)
+    return { ctx, setAlwaysOnTop, setWindowOpacity }
+  }
+
+  it('a click flips the saved setting, and the window follows it (the saved value at launch too)', async () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 1 })
+    const { ctx, setAlwaysOnTop } = load(state)
     // Applied at once: a window saved pinned comes back pinned.
     expect(setAlwaysOnTop).toHaveBeenLastCalledWith(true)
     ctx.toggleAlwaysOnTop()
@@ -36,6 +42,54 @@ describe("the toolbar's pin", () => {
     ctx.toggleAlwaysOnTop()
     await nextTick()
     expect(setAlwaysOnTop).toHaveBeenLastCalledWith(true)
+  })
+
+  it('pinned, the slider makes the whole window see-through; unpinned, it is opaque again', async () => {
+    const state = reactive({ alwaysOnTop: true, pinOpacity: 0.6 })
+    const { ctx, setWindowOpacity } = load(state)
+    // A window saved pinned at 60% comes back at 60%.
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.6)
+    expect(vm.runInContext('pinOpacityPercent.value', ctx)).toBe(60)
+    ctx.setPinOpacity('35')
+    await nextTick()
+    expect(state.pinOpacity).toBe(0.35)
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.35)
+    // Never below 20% nor above 100%; nonsense is ignored.
+    ctx.setPinOpacity(5)
+    expect(state.pinOpacity).toBe(0.2)
+    ctx.setPinOpacity(250)
+    expect(state.pinOpacity).toBe(1)
+    ctx.setPinOpacity('x')
+    expect(state.pinOpacity).toBe(1)
+    ctx.setPinOpacity(45)
+    await nextTick()
+    // Unpinned: opaque, the slider's value kept for the next pin.
+    state.alwaysOnTop = false
+    await nextTick()
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(1)
+    expect(state.pinOpacity).toBe(0.45)
+    state.alwaysOnTop = true
+    await nextTick()
+    expect(setWindowOpacity).toHaveBeenLastCalledWith(0.45)
+  })
+
+  it('opaque by default; a saved opacity outside 20%..100% is not taken', () => {
+    expect(settings.pinOpacity).toBe(1)
+    loadSettings({ pinOpacity: 0.1 })
+    expect(settings.pinOpacity).toBe(1)
+    loadSettings({ pinOpacity: '0.5' })
+    expect(settings.pinOpacity).toBe(1)
+    loadSettings({ pinOpacity: 0.55 })
+    expect(settings.pinOpacity).toBe(0.55)
+    loadSettings({ pinOpacity: 1 })
+  })
+
+  it('the slider shows only while pinned, beside the pin and in the narrow-window menu', () => {
+    const bar = slice('data-test="pin-opacity"', '</label>')
+    expect(source.slice(source.lastIndexOf('<label', source.indexOf('data-test="pin-opacity"')), source.indexOf('data-test="pin-opacity"'))).toContain('v-if="settings.alwaysOnTop"')
+    expect(bar).toMatch(/type="range"\s+min="20"\s+max="100"/)
+    expect(bar).toContain('@input="setPinOpacity($event.target.value)"')
+    expect(slice('data-test="pin-opacity-menu"', '</label>')).toContain('@input="setPinOpacity($event.target.value)"')
   })
 
   it('in the toolbar (pressed when on), in the narrow-window menu and in the command palette', () => {

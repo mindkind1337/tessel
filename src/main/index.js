@@ -6328,6 +6328,16 @@ ipcMain.handle('window:setAlwaysOnTop', (event, on) => {
   mainWindow.setAlwaysOnTop(on === true)
   return mainWindow.isAlwaysOnTop()
 })
+// The pinned window's see-through slider (Settings: pinOpacity): the whole
+// window, text included, so never below 20% where it could no longer be read
+// or found again. Anything not a number puts it back opaque. -> the opacity now.
+const MIN_WINDOW_OPACITY = 0.2
+ipcMain.handle('window:setOpacity', (event, value) => {
+  if (!fromMainWindow(event)) return 1
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 1
+  mainWindow.setOpacity(Math.min(1, Math.max(MIN_WINDOW_OPACITY, n)))
+  return mainWindow.getOpacity()
+})
 const cliHandlers = {
   ping: async () => ({ version: app.getVersion(), pid: process.pid }),
   focus: async () => {

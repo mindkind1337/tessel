@@ -4274,6 +4274,20 @@ watch(
   },
   { immediate: true }
 )
+// While pinned, the slider beside the pin makes the whole window see-through
+// (settings.pinOpacity, 20%..100%); unpinned, it is opaque again.
+const pinOpacityPercent = computed(() => Math.round((Number(settings.pinOpacity) || 1) * 100))
+function setPinOpacity(percent) {
+  const n = Number(percent)
+  if (Number.isFinite(n)) settings.pinOpacity = Math.min(100, Math.max(20, Math.round(n))) / 100
+}
+watch(
+  () => (settings.alwaysOnTop ? Number(settings.pinOpacity) || 1 : 1),
+  (opacity) => {
+    if (window.shellApi.setWindowOpacity) window.shellApi.setWindowOpacity(opacity)
+  },
+  { immediate: true }
+)
 
 function applyGrid(v) {
   if (!v) return
@@ -15236,6 +15250,24 @@ onBeforeUnmount(() => {
             />
           </svg>
         </button>
+        <!-- Pinned: how see-through the window is (the whole window, text included). -->
+        <label
+          v-if="settings.alwaysOnTop"
+          class="tb-opacity tb-secondary"
+          data-test="pin-opacity"
+          :title="t('app.toolbar.pinOpacityTitle', 'Window opacity while pinned: {{percent}}%. Drag left to see through Tessel.', { percent: pinOpacityPercent })"
+        >
+          <input
+            type="range"
+            min="20"
+            max="100"
+            step="5"
+            :value="pinOpacityPercent"
+            :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
+            @input="setPinOpacity($event.target.value)"
+          />
+          <span class="tb-opacity-value" aria-hidden="true">{{ pinOpacityPercent }}%</span>
+        </label>
         <div class="menu-group tb-secondary" @pointerdown.stop>
           <button
             class="tb-icon"
@@ -15399,6 +15431,19 @@ onBeforeUnmount(() => {
             <button class="toolbar-menu-item" role="menuitemcheckbox" :aria-checked="!!settings.alwaysOnTop" data-test="pin-window-menu" @click="menuAction(toggleAlwaysOnTop)">
               <span class="menu-item-name">{{ t('app.toolbar.pin', 'Pin above other windows') }}<span v-if="settings.alwaysOnTop" class="menu-check" aria-hidden="true"> ✓</span></span>
             </button>
+            <label v-if="settings.alwaysOnTop" class="toolbar-menu-item tb-opacity-menu" data-test="pin-opacity-menu" @click.stop>
+              <span class="menu-item-name">{{ t('app.toolbar.pinOpacityShort', 'Opacity') }}</span>
+              <input
+                type="range"
+                min="20"
+                max="100"
+                step="5"
+                :value="pinOpacityPercent"
+                :aria-label="t('app.toolbar.pinOpacity', 'Window opacity while pinned')"
+                @input="setPinOpacity($event.target.value)"
+              />
+              <span class="menu-shortcut">{{ pinOpacityPercent }}%</span>
+            </label>
             <div class="menu-sep"></div>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => splitActive('row'))">
               <span class="menu-item-name">{{ t('app.toolbar.splitRight', 'Split right') }}</span>

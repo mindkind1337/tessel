@@ -655,6 +655,9 @@ like VS Code Live Share:
 - **Pin above other windows**: the pin in the toolbar (also in the `⋯` menu and the
   command palette) keeps Tessel's window in front of every other window, even when
   you click elsewhere; it is saved, so Tessel comes back pinned at the next launch.
+  While pinned, a slider beside the pin makes the whole window see-through (20% to
+  100%, saved too), to watch what is behind Tessel and still read its terminals;
+  unpinned, the window is opaque again.
 - Command palette (`Ctrl+Shift+P`), find in terminal, zoom, copy on select,
   notifications when an agent needs you, themed menus and lists everywhere.
 - Low CPU and GPU use: hidden terminals stop drawing while agents work.

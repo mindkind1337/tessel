@@ -134,6 +134,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   startAsleep: false,
   // Tessel's window stays above every other window (the toolbar's pin).
   alwaysOnTop: false,
+  // While pinned, how opaque the whole window is (0.2..1, the slider beside the
+  // pin): see what is behind Tessel and still read its terminals. 1 = opaque.
+  pinOpacity: 1,
   resumeAgents: true,
   // What a new project starts (projectLauncher.js): 'ask' (its launcher),
   // 'terminal', 'terminal:<shellId>' or 'agent:<agentId>'.
@@ -457,6 +460,7 @@ export function loadSettings(saved) {
     if (key === 'orchestrationMaxDepth' && !(Number.isInteger(v) && v >= 1 && v <= NESTED_DEPTH_LIMIT)) continue
     if (key === 'orchestrationWorkerMode' && !['terminal', 'chat'].includes(v)) continue
     if (key === 'chatIdleMinutes' && !(Number.isInteger(v) && v >= 0 && v <= 1440)) continue
+    if (key === 'pinOpacity' && !(typeof v === 'number' && v >= 0.2 && v <= 1)) continue
     if (
       key === 'editorAutoSaveDelayMs' &&
       !(Number.isInteger(v) && v >= EDITOR_AUTOSAVE_MIN_MS && v <= EDITOR_AUTOSAVE_MAX_MS)

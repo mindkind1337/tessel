@@ -31,7 +31,10 @@ function load({ pinned = false } = {}) {
     setAlwaysOnTop: vi.fn((on) => {
       onTop = on
       calls.push(on)
-    })
+    }),
+    opacity: 1,
+    setOpacity: vi.fn((v) => (mainWindow.opacity = v)),
+    getOpacity: () => mainWindow.opacity
   }
   const handlers = {}
   const ctx = {
@@ -59,6 +62,21 @@ describe('pinning the window above the others', () => {
     expect(set({ sender: webContents }, 'yes')).toBe(false)
     expect(set({ sender: {} }, true)).toBe(false)
     expect(mainWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(false)
+  })
+
+  it('the see-through slider sets the whole window, never below 20%; anything else puts it back opaque', () => {
+    const { handlers, webContents, mainWindow } = load({ pinned: true })
+    const set = handlers['window:setOpacity']
+    expect(set({ sender: webContents }, 0.6)).toBe(0.6)
+    expect(set({ sender: webContents }, 0.05)).toBe(0.2)
+    expect(set({ sender: webContents }, 3)).toBe(1)
+    set({ sender: webContents }, 0.5)
+    expect(set({ sender: webContents }, 'half')).toBe(1)
+    expect(set({ sender: webContents }, NaN)).toBe(1)
+    // Another page cannot change it.
+    set({ sender: webContents }, 0.4)
+    expect(set({ sender: {} }, 1)).toBe(1)
+    expect(mainWindow.opacity).toBe(0.4)
   })
 
   it('bringing the window to the front (tessel command) keeps a pinned window pinned', () => {

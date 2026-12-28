@@ -1026,6 +1026,8 @@ const api = {
   },
   // Keep the window above every other window (the toolbar's pin) -> on top now.
   setAlwaysOnTop: (on) => ipcRenderer.invoke('window:setAlwaysOnTop', on === true),
+  // The whole window's opacity (0.2..1, the pinned window's slider) -> the opacity now.
+  setWindowOpacity: (value) => ipcRenderer.invoke('window:setOpacity', Number(value)),
 
   // Subscriptions return an unsubscribe function.
   onData: (cb) => onShared('pty:data', cb),
