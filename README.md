@@ -35,8 +35,7 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   one), and fold or open them all at once with the button at the top of the
   list. Switching never stops a running shell or agent, and everything
   (layout, panes, conversations, tasks, terminal output) is restored on the
-  next launch. Each project is a framed panel in the sidebar, with its agents
-  inside; the panel of the project you are in is colored.
+  next launch.
 - **Sleep**: a pane put to sleep stops its terminal to free memory and keeps
   its place; opening it wakes it (an agent resumes its conversation, a
   terminal starts again in the same folder under what it showed). Put a pane,
@@ -265,8 +264,7 @@ working on Tessel itself (see [Build from source](#build-from-source)).
 - **Live state for every agent**: working, waiting for you, approval needed,
   usage limit, interrupted, idle. It comes from the agents' own hooks, with the
   screen as a fallback, and shows as a dot on the agent's logo in its pane and
-  in the sidebar. In the sidebar a red dot means the agent needs a look: it
-  waits for you, has a problem, or finished and you have not opened it yet.
+  in the sidebar.
 - **Sub-agents**: the ones an agent starts (Claude Code, Codex, OpenCode,
   Cline…) show under it, with their type, model and state.
 - **Yolo mode**: run agents without permission prompts, everywhere or only in
