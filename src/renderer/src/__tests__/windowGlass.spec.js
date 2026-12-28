@@ -70,6 +70,15 @@ describe('paintGlass', () => {
     expect(css).toContain(':root.glass .ed-titlebar, :root.glass .ed-bar, :root.glass .ed-stack { background: rgba(18, 19, 20, 0.4) !important; }')
   })
 
+  it("Tessel's top bar stays opaque, in the theme's colour: the window behind never shows between its buttons", () => {
+    glass.alpha = 0.2
+    paintGlass()
+    const css = sheet().textContent
+    expect(css).toContain(':root.glass .toolbar { background: #101216 !important; }')
+    // Everything else under --chrome still fades.
+    expect(css).toContain('--chrome: rgba(16, 18, 22, 0.2) !important;')
+  })
+
   it('full opacity, or a window not made see-through: nothing faded', () => {
     glass.alpha = 0.5
     paintGlass()

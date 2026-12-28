@@ -5515,6 +5515,16 @@ body.pane-dragging * {
 .toolbar.tb-tight-2 .tb-command-kbd {
   display: none;
 }
+/* At the narrowest, the dev restart chip keeps its arrow only (its words are
+   in its tooltip and still read by screen readers): the pin and its slider
+   stay in the bar. */
+.toolbar.tb-tight-2 .brand-dev-update.restart {
+  font-size: 0;
+}
+.toolbar.tb-tight-2 .brand-dev-update.restart::before {
+  content: '\21bb';
+  font-size: 10.5px;
+}
 
 /* ================= Toolbar v3: identity | command box | icon toggles ================= */
 .tb-left,
@@ -5615,8 +5625,11 @@ body.pane-dragging * {
 .tb-center {
   display: flex;
   flex: 1 1 auto;
-  justify-content: center;
+  /* Short of room the search box is cut at its end, never spread over the
+     brand's chips or the buttons (centred, it overflowed on both sides). */
+  justify-content: safe center;
   min-width: 0;
+  overflow: hidden;
   padding: 0 16px;
 }
 

@@ -61,6 +61,10 @@ export function glassEditorColours(colors) {
 const EDITOR_BARS = '.ed-titlebar, .ed-bar, .ed-stack'
 const EDITOR_BAR_COLOR = '#121314'
 
+// Tessel's top bar keeps its theme colour, opaque: through a faded bar the
+// icons and words of the window behind showed between its own buttons.
+const OPAQUE_BARS = '.toolbar'
+
 const STYLE_ID = 'tessel-glass'
 
 // Paints the backgrounds at glass.alpha over the current theme's colours; call
@@ -88,7 +92,9 @@ export function paintGlass(doc = document) {
     el.id = STYLE_ID
     doc.head.appendChild(el)
   }
+  const chrome = cs.getPropertyValue('--chrome').trim()
+  const solid = chrome ? ` :root.glass ${OPAQUE_BARS} { background: ${chrome} !important; }` : '' // i18n-ignore
   const bars = EDITOR_BARS.split(', ').map((s) => `:root.glass ${s}`).join(', ') // i18n-ignore
-  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, a)} !important; }` // i18n-ignore
+  el.textContent = `:root.glass { ${decls.join(' ')} } ${bars} { background: ${withAlpha(EDITOR_BAR_COLOR, a)} !important; }${solid}` // i18n-ignore
   root.classList.add('glass')
 }
