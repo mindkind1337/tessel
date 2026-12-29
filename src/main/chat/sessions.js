@@ -40,6 +40,7 @@ import { clipDeep, createChatJournal, validPaneId } from './journal.js'
 import { readTranscriptHistory, readOlderHistory, opencodeHistoryEvents, resolveHistoryAttachments, findTranscript, ATTACHMENT_LIMITS, HISTORY_LIMITS } from './transcriptHistory.js'
 import { t } from '../i18n.js'
 import { approvalPreview } from '../../shared/chatApproval.js'
+import { holdOfError } from '../../shared/claudeSubscription.js'
 import { cleanSender, senderTag } from '../../shared/senderIdentity.js'
 import { TEAM_TURN_HEAD } from '../../shared/tesselDelivery.js'
 import { validOpencodeModel } from './opencodeChat.js'
@@ -1112,7 +1113,8 @@ export function createChatSessions(deps) {
         ap.input = null
         emit(s.paneId, { type: 'approvalStatus', requestId, status: 'cancelled' })
       }
-      record(s, st === 'completed' ? 'Stop' : st === 'interrupted' ? 'Interrupt' : 'StopFailure')
+      const hold = st === 'failed' && s.agent === 'claude' ? holdOfError(apiError?.code, apiError?.message || error) : null
+      record(s, st === 'completed' ? 'Stop' : st === 'interrupted' ? 'Interrupt' : 'StopFailure', hold ? { hold } : {})
       // No settling wait: the result frame is the turn's end.
       observe(s, 'ScreenReady')
       if (turn?.timer) clearTimeout(turn.timer)

@@ -254,6 +254,8 @@ export function createAgentAccountTargets(deps) {
     }
     if (needsAttention(s.entry, now())) {
       const st = subscriptionState(s.entry.sub, now()) || {}
+      if (st.warn === 'hold' || st.warn === 'disabled')
+        return { code: 'inactive_account', message: `${name} is suspended by Anthropic (${st.warn === 'hold' ? 'account on hold' : 'organization disabled'}): Tessel does not move panes to it. Choose another account (account_list).` } // i18n-ignore
       const what = st.warn === 'payment' ? 'a payment issue' : st.warn === 'canceled' ? 'its subscription canceled' : 'no subscription' // i18n-ignore
       return { code: 'inactive_account', message: `${name} has ${what} on ${where(pane, deps.hostLabel)} (Tessel's last check with Anthropic): Tessel does not move panes to it. Choose another account (account_list).` } // i18n-ignore
     }

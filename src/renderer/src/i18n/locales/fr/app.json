@@ -164,6 +164,9 @@
       "updated": "Les hooks d'état de Codex ont été mis à jour. Vérifiez-les dans /hooks pour activer l'état en direct."
     },
     "account": {
+      "hold": "Anthropic a suspendu le compte Claude de {{who}} : ses agents ne peuvent plus travailler.",
+      "disabled": "Anthropic a désactivé l'organisation du compte Claude de {{who}} : ses agents ne peuvent plus travailler. Contactez son administrateur ou l'assistance de Claude.",
+      "holdDetails": "Voir les détails ou contester",
       "refused": "{{agent}} n'a pas été démarré : son compte n'a pas pu être utilisé ({{error}}). Voir Paramètres > Comptes de fournisseurs d'IA.",
       "switchDone": "Les sessions Claude ont redémarré, chacune sur son propre compte.",
       "switchFailed": "Le passage aux comptes par session n'a pas pu se terminer : {{error}}",

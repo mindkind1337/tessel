@@ -108,7 +108,9 @@ export function planText(agent, plan, sub, now = Date.now()) {
   const s = agent === 'claude' ? subscriptionState(sub, now) : null
   if (s) {
     const parts = [s.plan || plan || 'plan not known']
-    if (s.warn === 'none') parts.push('no subscription')
+    if (s.warn === 'hold') parts.push('SUSPENDED by Anthropic (account on hold)')
+    else if (s.warn === 'disabled') parts.push('SUSPENDED by Anthropic (organization disabled)')
+    else if (s.warn === 'none') parts.push('no subscription')
     else if (s.warn === 'canceled') parts.push('subscription canceled')
     else if (s.warn === 'payment') parts.push('payment issue')
     else parts.push('active')

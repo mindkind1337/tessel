@@ -20,7 +20,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cleanSubscription, subscriptionPlan, subscriptionState, SUBSCRIPTION_FIELDS } from '../shared/claudeSubscription'
+import { cleanHold, cleanSubscription, subscriptionPlan, subscriptionState, SUBSCRIPTION_FIELDS } from '../shared/claudeSubscription'
 
 const VERSION = 1
 const FILE_LIMIT = 256 * 1024
@@ -62,7 +62,8 @@ export function createClaudePlanCheck({
   startDelayMs = STARTUP_DELAY_MS,
   onChange = () => {}
 } = {}) {
-  // key ('system' | account id) -> { sub, who, triedAt, failure }
+  // key ('system' | account id) -> { sub, who, triedAt, failure, mark }
+  // mark: { kind: 'hold' | 'disabled' | null (usable again), at, who }
   const kept = new Map()
   const secretFile = path.join(path.dirname(file), 'claude-plans.key')
   // This install's key for emailKey (claude-plans.key), made at first use.
@@ -102,11 +103,14 @@ export function createClaudePlanCheck({
         const value = JSON.parse(await fs.readFile(file, 'utf8'))
         if (value?.version !== VERSION || !object(value.accounts)) return
         for (const [key, entry] of Object.entries(value.accounts).slice(0, MAX_ACCOUNTS)) {
-          const sub = KEY.test(key) ? cleanSubscription(entry) : null
+          if (!KEY.test(key) || kept.has(key)) continue
+          const sub = cleanSubscription({ ...entry, hold: undefined })
+          const mark = readMark(entry?.mark)
+          if (mark) kept.set(key, { mark })
           // A result whose account cannot be told (an older or edited file)
           // is dropped: checked again rather than shown for anyone.
           if (entry?.who !== undefined && !WHO.test(entry.who)) continue
-          if (sub && !kept.has(key)) kept.set(key, { sub, who: entry.who ?? null })
+          if (sub) kept.set(key, { sub, who: entry.who ?? null, ...(mark ? { mark } : {}) })
         }
       } catch {
         /* none kept yet, or unreadable: checked again */
@@ -114,9 +118,15 @@ export function createClaudePlanCheck({
     })()
     return loading
   }
+  function readMark(value) {
+    if (!object(value) || (value.who !== null && !WHO.test(value.who))) return null
+    if (value.kind === null) return Number.isSafeInteger(value.at) && value.at > 0 ? { kind: null, at: value.at, who: value.who } : null
+    const hold = cleanHold(value)
+    return hold && { ...hold, who: value.who }
+  }
   function save() {
     const out = {}
-    for (const [key, entry] of kept) if (entry.sub) out[key] = { ...entry.sub, ...(entry.who ? { who: entry.who } : {}) }
+    for (const [key, entry] of kept) if (entry.sub || entry.mark) out[key] = { ...entry.sub, ...(entry.who ? { who: entry.who } : {}), ...(entry.mark ? { mark: entry.mark } : {}) }
     const body = `${JSON.stringify({ version: VERSION, accounts: out }, null, 2)}\n`
     saving = saving.then(async () => {
       const temporary = `${file}.${process.pid}.tmp`
@@ -169,7 +179,7 @@ export function createClaudePlanCheck({
     const before = kept.get(key) || {}
     const sub = res?.ok ? cleanSubscription({ ...res.subscription, checkedAt: clock() }) : null
     if (sub) {
-      kept.set(key, { sub, who: WHO.test(res.who) ? res.who : null })
+      kept.set(key, { sub, who: WHO.test(res.who) ? res.who : null, ...(before.mark ? { mark: before.mark } : {}) })
       return { ok: true, changed: !sameFields(before.sub, sub) }
     }
     // Never refreshed here: the last result stays, with when it was checked.
@@ -238,16 +248,43 @@ export function createClaudePlanCheck({
     single.set(key, job)
   }
 
+  // An agent's turn on that account said it is suspended (kind), or was
+  // answered (null: usable again). The newest report stays; another account
+  // signed in there since is not concerned (its email's hash).
+  // -> { ok, changed }
+  async function mark(accountId, { kind, at } = {}) {
+    const key = keyOf(accountId)
+    if (!KEY.test(key) || !Number.isSafeInteger(at) || at <= 0 || at > clock() + 60_000) return { ok: false }
+    if (kind !== null && !cleanHold({ kind, at })) return { ok: false }
+    await load()
+    const before = kept.get(key) || {}
+    // Never suspended: nothing to clear.
+    if (before.mark ? at <= before.mark.at || (!kind && !before.mark.kind) : !kind) return { ok: true, changed: false }
+    const state = await accounts.list().catch(() => null)
+    const row = state?.ok ? state.providers?.find((p) => p?.provider === 'claude') : null
+    const account = key === 'system' ? row?.system : row?.accounts?.find((a) => a?.id === key)
+    if (!account) return { ok: false }
+    const latest = kept.get(key) || {}
+    if (latest.mark && at <= latest.mark.at) return { ok: true, changed: false }
+    kept.set(key, { ...latest, mark: { kind, at, who: whoOf(account.email) } })
+    log?.info?.('plans', kind ? `Claude account suspended (${kind})` : 'Claude account usable again') // i18n-ignore log
+    await save()
+    changed()
+    return { ok: true, changed: true }
+  }
+
   // accounts.list() with each Claude account's last checked subscription
-  // (`subscription`), when it is the same account (its email's hash).
+  // (`subscription`), when it is the same account (its email's hash), and
+  // whether Anthropic suspended it (`subscription.hold`).
   async function decorate(list) {
     if (!list?.ok || !Array.isArray(list.providers)) return list
     await load()
     const attach = (row, key) => {
       const entry = row ? kept.get(key) : null
-      if (!entry?.sub) return row
-      if (entry.who && row.email && whoOf(row.email) !== entry.who) return row
-      return { ...row, subscription: { ...entry.sub } }
+      const same = (who) => !who || !row.email || whoOf(row.email) === who
+      const sub = entry?.sub && same(entry.who) ? entry.sub : null
+      const hold = entry?.mark?.kind && same(entry.mark.who) ? cleanHold(entry.mark) : null
+      return sub || hold ? { ...row, subscription: { ...sub, ...(hold ? { hold } : {}) } } : row
     }
     return {
       ...list,
@@ -286,5 +323,5 @@ export function createClaudePlanCheck({
     startTimer = everyTimer = null
   }
 
-  return { checkAll, noSubscription, decorate, planOf, start, stop, load, saved: () => saving }
+  return { checkAll, noSubscription, mark, decorate, planOf, start, stop, load, saved: () => saving }
 }

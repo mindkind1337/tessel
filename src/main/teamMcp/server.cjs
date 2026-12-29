@@ -2442,6 +2442,24 @@ function usageLimitOf(provider, data) {
   return out
 }
 
+// A StopFailure because Anthropic put the account on hold, or disabled its
+// organization -> { hold: 'hold' | 'disabled' } or null. Claude Code: error
+// "account_on_hold", "Your account is on hold and can't use Claude Code. View
+// details or appeal: https://claude.ai/restricted"; "This organization has
+// been disabled." Only the failure's own text, from its start: never an
+// answer that quotes it.
+function accountHoldOf(provider, data) {
+  if (provider !== 'claude') return null
+  const name = (data.error && typeof data.error === 'object' ? str(data.error.type) || str(data.error.name) : str(data.error)).toLowerCase()
+  if (name === 'account_on_hold') return { hold: 'hold' }
+  for (const key of ['error_details', 'error_message', 'last_assistant_message', 'message']) {
+    const text = str(data[key]).trim().slice(0, 600)
+    if (/^(?:API Error:[^\n]{0,300})?\byour account is on hold\b/i.test(text)) return { hold: 'hold' }
+    if (/^(?:API Error:[^\n]{0,300})?this organization has been disabled\b/i.test(text)) return { hold: 'disabled' }
+  }
+  return null
+}
+
 function reportAgentState(data, provider, continuing = false) {
   const paneId = process.env.TESSEL_PANE_ID || ''
   const launchToken = process.env.TESSEL_AGENT_LAUNCH || ''
@@ -2512,7 +2530,7 @@ function reportAgentState(data, provider, continuing = false) {
     if (!event.agentId && MODE_PROVIDERS.includes(provider) && PERMISSION_MODES.includes(data.permission_mode))
       event.permissionMode = data.permission_mode
     // A turn that failed on the usage limit: that, and its reset time only.
-    if (status.event === 'StopFailure' && !event.agentId) Object.assign(event, usageLimitOf(provider, data) || {})
+    if (status.event === 'StopFailure' && !event.agentId) Object.assign(event, usageLimitOf(provider, data) || accountHoldOf(provider, data) || {})
     const file = path.join(dir, `${event.at}-${event.id}.json`)
     tmp = file + '.tmp'
     fs.writeFileSync(tmp, JSON.stringify(event), { flag: 'wx', mode: 0o600 })
@@ -2871,4 +2889,4 @@ module.exports = {
   connectedAppTools,
   TEAM_TOOLS,
   isTeamTool,
-  APP_TOOLS, appsTool, browserTool, browserRequest, browserRuntimes, BROWSER_TOOLS, terminalTool, terminalRequest, TERMINAL_TOOLS, TERMINAL_OPS, accountsTool, accountsRequest, ACCOUNT_TOOLS, ACCOUNT_OPS, teamMgmtTool, teamMgmtRequest, sanitizeAsk, ASK_LIMITS, PERMISSION_MODES, MODE_PROVIDERS, taskRequest, locate, readInbox, send, members, handle, candidateDirs, ackPath, markRead, unread, listTasks, addTask, moveTask, reportTask, gateTask, ask, groupTargets, listWorkers, listGates, TOOLS, VERSION, AGENT_STATUS_AGENTS, statusEvent, usageLimitOf }
+  APP_TOOLS, appsTool, browserTool, browserRequest, browserRuntimes, BROWSER_TOOLS, terminalTool, terminalRequest, TERMINAL_TOOLS, TERMINAL_OPS, accountsTool, accountsRequest, ACCOUNT_TOOLS, ACCOUNT_OPS, teamMgmtTool, teamMgmtRequest, sanitizeAsk, ASK_LIMITS, PERMISSION_MODES, MODE_PROVIDERS, taskRequest, locate, readInbox, send, members, handle, candidateDirs, ackPath, markRead, unread, listTasks, addTask, moveTask, reportTask, gateTask, ask, groupTargets, listWorkers, listGates, TOOLS, VERSION, AGENT_STATUS_AGENTS, statusEvent, usageLimitOf, accountHoldOf }

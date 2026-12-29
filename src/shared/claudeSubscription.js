@@ -63,8 +63,27 @@ export function subscriptionFields(profile) {
 // A kept copy (the cache file, an IPC answer, a host's lines) checked again:
 // the same fields with their shapes, and when it was checked. null when it
 // is not one.
+// hold: Anthropic suspended the account (cleanHold), checked or not.
 export function cleanSubscription(value) {
   if (!object(value)) return null
+  const hold = cleanHold(value.hold)
+  const sub = checkedSubscription(value)
+  return hold ? { ...sub, hold } : sub
+}
+// { kind: 'hold' (the account) | 'disabled' (its organization), at }, or null.
+export function cleanHold(value) {
+  const at = object(value) ? when(value.at) : null
+  return at && ['hold', 'disabled'].includes(value.kind) ? { kind: value.kind, at } : null
+}
+// The same reading as the hook script's accountHoldOf (teamMcp/server.cjs, a
+// file of its own), for a chat's failed turn: its error's code and text.
+export function holdOfError(code, message) {
+  if (code === 'account_on_hold') return 'hold'
+  const text = typeof message === 'string' ? message.trim().slice(0, 600) : ''
+  if (/^(?:API Error:[^\n]{0,300})?\byour account is on hold\b/i.test(text)) return 'hold'
+  return /^(?:API Error:[^\n]{0,300})?this organization has been disabled\b/i.test(text) ? 'disabled' : null
+}
+function checkedSubscription(value) {
   const checkedAt = when(value.checkedAt)
   if (!checkedAt) return null
   const out = {}
@@ -103,7 +122,8 @@ const UNPAID = new Set(['past_due', 'unpaid', 'incomplete'])
 
 // -> { plan, warn, trialEndsAt, checkedAt, attention } or null.
 // warn: 'none' (a free account: no subscription), 'canceled' (a paid plan
-// whose subscription ended), 'payment' (past due or unpaid), or null.
+// whose subscription ended), 'payment' (past due or unpaid), 'hold' (Anthropic
+// suspended the account), 'disabled' (its organization), or null.
 // trialEndsAt: a Claude Code trial still running (its end), else null.
 // attention: the account cannot be counted on for a paid plan's limits now
 // (a warning, and no trial running).
@@ -116,6 +136,9 @@ export function subscriptionState(sub, now = Date.now()) {
   if (planKind(s) === 'Free') warn = 'none'
   else if (ENDED.has(status)) warn = 'canceled'
   else if (UNPAID.has(status)) warn = 'payment'
+  // Suspended: nothing else matters while it lasts.
+  const hold = cleanHold(s.hold)
+  if (hold) warn = hold.kind
   const trial = Number.isFinite(s.claude_code_trial_ends_at) && s.claude_code_trial_ends_at > now ? s.claude_code_trial_ends_at : null
-  return { plan, warn, trialEndsAt: trial, checkedAt: Number.isFinite(s.checkedAt) ? s.checkedAt : null, attention: !!warn && !trial }
+  return { plan, warn, trialEndsAt: trial, checkedAt: Number.isFinite(s.checkedAt) ? s.checkedAt : null, attention: !!hold || (!!warn && !trial) }
 }

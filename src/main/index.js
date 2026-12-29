@@ -2766,6 +2766,8 @@ claudePlans = createClaudePlanCheck({
 app.whenReady().then(() => claudePlans.start())
 app.on('will-quit', () => claudePlans.stop())
 ipcMain.handle('accounts:checkPlans', safe((opts) => claudePlans.checkAll({ force: !!(opts && opts.force === true) })))
+// An agent's own turn said its Claude account is suspended, or usable again.
+ipcMain.handle('accounts:markHold', safe((q) => claudePlans.mark(q?.accountId ?? null, { kind: q?.kind ?? null, at: q?.at })))
 ipcMain.handle('accounts:loginStatus', safe((id) => accounts.loginStatus(id)))
 ipcMain.handle('accounts:launchEnv', safe((query) => typeof query === 'string'
   ? accounts.launchEnv(query) : accounts.launchEnv(query?.provider, query?.accountId)))

@@ -364,6 +364,7 @@ const api = {
     // Each Claude account's subscription checked now (at most once a minute;
     // force: after a sign-in); onPlansChanged: a result changed.
     checkPlans: (opts) => ipcRenderer.invoke('accounts:checkPlans', { force: !!(opts && opts.force === true) }),
+    markHold: (accountId, { kind, at }) => ipcRenderer.invoke('accounts:markHold', { accountId, kind, at }),
     onPlansChanged: (cb) => subscribe('claudePlans:changed', cb),
     claudeSwitch: () => ipcRenderer.invoke('accounts:claudeSwitch'),
     finishClaudeSwitch: () => ipcRenderer.invoke('accounts:finishClaudeSwitch'),

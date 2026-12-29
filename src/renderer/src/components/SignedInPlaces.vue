@@ -211,6 +211,7 @@ const attention = computed(() => {
   return {
     count: ids.length,
     ids,
+    held: [...flagged.values()].some((hit) => ['hold', 'disabled'].includes(hit.warn)),
     payment: [...flagged.values()].every((hit) => hit.warn === 'payment'),
     names: bad.map(accountName).join(', '),
     target
@@ -219,6 +220,7 @@ const attention = computed(() => {
 const attentionText = computed(() => {
   const n = attention.value
   if (!n) return ''
+  if (n.held) return n.count === 1 ? t('signedIn.heldPanesOne', '1 pane uses an account that cannot work now') : t('signedIn.heldPanes', '{{count}} panes use an account that cannot work now', { count: n.count })
   if (n.payment) return n.count === 1 ? t('signedIn.paymentPanesOne', '1 pane uses an account with a payment issue') : t('signedIn.paymentPanes', '{{count}} panes use an account with a payment issue', { count: n.count })
   return n.count === 1 ? t('signedIn.noSubPanesOne', '1 pane uses an account with no subscription') : t('signedIn.noSubPanes', '{{count}} panes use an account with no subscription', { count: n.count })
 })

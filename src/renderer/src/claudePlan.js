@@ -5,6 +5,7 @@
 // which a canceled subscription never changes.
 import { t, intlLocale } from './i18n'
 import { timeAgo } from './sessionHistory'
+import { RESTRICTED_URL } from './accountHold'
 import { subscriptionState } from '../../shared/claudeSubscription'
 
 function dateText(ms) {
@@ -29,7 +30,11 @@ export function planInfo(sub, now = Date.now()) {
   const s = subscriptionState(sub, now)
   if (!s) return null
   const warnText =
-    s.warn === 'none'
+    s.warn === 'hold'
+      ? t('accounts.plan.hold', 'Account suspended')
+      : s.warn === 'disabled'
+      ? t('accounts.plan.disabled', 'Organization disabled')
+      : s.warn === 'none'
       ? t('accounts.plan.none', 'No subscription')
       : s.warn === 'canceled'
         ? t('accounts.plan.canceled', 'Subscription canceled')
@@ -48,6 +53,8 @@ export function planInfo(sub, now = Date.now()) {
 // its hover card): why, and what can be done.
 export function paneWarnText(info) {
   if (!info || !info.attention) return ''
+  if (info.warn === 'hold') return t('accounts.plan.paneWarnHold', 'Anthropic suspended this Claude account: its agents cannot work. Details and appeal: {{url}}', { url: RESTRICTED_URL })
+  if (info.warn === 'disabled') return t('accounts.plan.paneWarnDisabled', 'Anthropic disabled this Claude account’s organization: its agents cannot work. Contact its admin or Claude support.')
   return info.warn === 'payment'
     ? t('accounts.plan.paneWarnPayment', 'This pane runs on a Claude account with a payment issue. To move it: Settings > AI provider accounts > Where you’re signed in > Switch panes…')
     : t('accounts.plan.paneWarnNone', 'This pane runs on a Claude account with no subscription. To move it: Settings > AI provider accounts > Where you’re signed in > Switch panes…')

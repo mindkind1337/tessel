@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'path'
 import {
+  ACCOUNT_HOLDS,
   createAgentState,
   reduceAgentState,
   publicAgentState,
@@ -95,7 +96,9 @@ const FIELDS = new Set([
   // reset time as the agent said it ("3pm"), and as a moment when it gave one.
   'limit',
   'reset',
-  'resetAt'
+  'resetAt',
+  // A StopFailure because Anthropic suspended the account: 'hold' | 'disabled'.
+  'hold'
 ])
 const clone = (value) => JSON.parse(JSON.stringify(value))
 // A reset time as an agent says it: short plain text.
@@ -228,6 +231,7 @@ function hookEvent(value, now) {
       return null
   if (value.continuing !== undefined && typeof value.continuing !== 'boolean') return null
   if (value.limit !== undefined && (value.limit !== true || value.event !== 'StopFailure')) return null
+  if (value.hold !== undefined && (!ACCOUNT_HOLDS.includes(value.hold) || value.event !== 'StopFailure')) return null
   if (value.reset !== undefined && (value.limit !== true || !validReset(value.reset))) return null
   if (value.resetAt !== undefined && (value.limit !== true || !validResetAt(value.resetAt, value.at))) return null
   if (
@@ -767,7 +771,7 @@ export function createAgentStateStore({ dir, now = Date.now, onChange = () => {}
     // manager reads the turn from Claude's stream and reports it here as the
     // hook event it stands for. Same validation (hookEvent) and reducer as a
     // spooled hook, so a chat pane follows exactly a terminal pane's states.
-    recordChatEvent: (paneId, token, eventName, { sessionId, toolId, notificationType } = {}) =>
+    recordChatEvent: (paneId, token, eventName, { sessionId, toolId, notificationType, hold } = {}) =>
       serial(async () => {
         const current = active.get(paneId)
         if (!current || current.state.launchToken !== token || !CHAT_EVENTS.has(eventName))
@@ -786,6 +790,7 @@ export function createAgentStateStore({ dir, now = Date.now, onChange = () => {}
         }
         if (toolId !== undefined && toolId !== null) candidate.toolId = toolId
         if (notificationType !== undefined) candidate.notificationType = notificationType
+        if (hold) candidate.hold = hold
         const event = hookEvent(candidate, at)
         if (!event) return publish()
         const next = reduceAgentState(current.state, event, at)

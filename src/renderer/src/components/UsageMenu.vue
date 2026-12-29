@@ -22,7 +22,7 @@ import { loadUsageProviders } from '../usageProviders'
 import { USAGE_PROVIDERS } from '../../../shared/usageProviders'
 import { cleanHostUsage, latestUpdate } from '../hostUsage'
 import { t, intlLocale } from '../i18n'
-import { planInfo } from '../claudePlan'
+import { planInfo, paneWarnText } from '../claudePlan'
 
 const props = defineProps({
   // A Live Share host's usage, as its Tessel sent it (hostUsage.js), or null.
@@ -67,6 +67,7 @@ const providerNoLimits = ref({})
 const noLimits = (id) => Object.hasOwn(providerNoLimits.value, id) && providerNoLimits.value[id] === selectedAccount(id)
 // Why: no subscription (its checked plan says so), or only no limits given.
 function noLimitsText(id) {
+  if (['hold', 'disabled'].includes(selectedPlan(id)?.warn)) return paneWarnText(selectedPlan(id))
   return selectedPlan(id)?.warn
     ? t('usage.menu.noSubscriptionHint', 'This Claude account has no subscription, so Anthropic shows no usage limits for it.')
     : t('usage.menu.noLimitsHint', 'Anthropic shows no usage limits for this Claude account.')

@@ -39,6 +39,8 @@ import { t } from '../../i18n'
 import { paneAccount, accountSubscription } from '../../accountChoices'
 import { hostEntry, hostPaneAccount } from '../../hostAccounts'
 import { planInfo, paneWarnText } from '../../claudePlan'
+import { ownHold } from '../../accountHold'
+import { agentStates } from '../../agentStatus'
 import { isRemotePath, parseRemotePath } from '../../../../shared/remotePath'
 import HoverCardContent from '../hover/HoverCardContent.vue'
 import { useHoverCard } from '../hover/useHoverCard'
@@ -156,6 +158,8 @@ const hoverState = computed(() => {
 // hover card, as a terminal pane's (claudePlan.js).
 const accountWarn = computed(() => {
   if (agentId.value !== 'claude') return ''
+  const said = ownHold(props.node, agentStates[props.node.id])
+  if (said) return paneWarnText(planInfo(said))
   const remote = isRemotePath(props.node.cwd) ? parseRemotePath(props.node.cwd) : null
   const sub = remote ? (hostEntry(remote.hostId, 'claude', props.node.hostAccount) || {}).sub : accountSubscription('claude', props.node.accountId)
   return paneWarnText(planInfo(sub))

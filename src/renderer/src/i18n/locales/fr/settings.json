@@ -1442,10 +1442,14 @@
     "plan": {
       "checkedNow": "vérifié à l’instant",
       "checked": "vérifié {{when}}",
+      "hold": "Compte suspendu",
+      "disabled": "Organisation désactivée",
       "none": "Sans abonnement",
       "canceled": "Abonnement annulé",
       "payment": "Problème de paiement",
       "trial": "Essai jusqu’au {{date}}",
+      "paneWarnHold": "Anthropic a suspendu ce compte Claude : ses agents ne peuvent plus travailler. Détails et contestation : {{url}}",
+      "paneWarnDisabled": "Anthropic a désactivé l’organisation de ce compte Claude : ses agents ne peuvent plus travailler. Contactez son administrateur ou l’assistance de Claude.",
       "paneWarnPayment": "Ce panneau tourne sur un compte Claude qui a un problème de paiement. Pour le déplacer : Paramètres > Comptes de fournisseurs d’IA > Où vous êtes connecté > Basculer des panneaux…",
       "paneWarnNone": "Ce panneau tourne sur un compte Claude sans abonnement. Pour le déplacer : Paramètres > Comptes de fournisseurs d’IA > Où vous êtes connecté > Basculer des panneaux…"
     },
@@ -1552,6 +1556,9 @@
       "out": "déconnecté",
       "missing": "connexion requise"
     },
+    "heldPanesOne": "1 panneau utilise un compte qui ne peut pas travailler en ce moment",
+    "heldPanes_one": "{{count}} panneau utilise un compte qui ne peut pas travailler en ce moment",
+    "heldPanes_other": "{{count}} panneaux utilisent un compte qui ne peut pas travailler en ce moment",
     "paymentPanesOne": "1 panneau utilise un compte qui a un problème de paiement",
     "paymentPanes_one": "{{count}} panneau utilise un compte qui a un problème de paiement",
     "paymentPanes_other": "{{count}} panneaux utilisent un compte qui a un problème de paiement",

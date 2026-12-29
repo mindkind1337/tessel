@@ -158,7 +158,12 @@ const ROOT_KEYS = [
 ]
 // Added after the first saved snapshots: a snapshot without them is read as
 // "no background work known" (validateAgentState, backgroundOf).
-const OPTIONAL_ROOT_KEYS = ['background', 'backgroundAt', 'backgroundSince']
+// account: what its last ended turn said of its Claude account (trackAccount).
+const OPTIONAL_ROOT_KEYS = ['background', 'backgroundAt', 'backgroundSince', 'account']
+// Anthropic put the account on hold, or disabled its organization.
+export const ACCOUNT_HOLDS = ['hold', 'disabled']
+const validAccount = (value) =>
+  value === undefined || (isObject(value) && exactKeys(value, ['hold', 'at']) && nullable(value.hold, (hold) => ACCOUNT_HOLDS.includes(hold)) && isTime(value.at))
 
 export function createAgentState({ paneId, provider, launchToken, startedAt = Date.now() } = {}) {
   if (![paneId, provider, launchToken].every(isId) || !isTime(startedAt)) {
@@ -240,6 +245,7 @@ export function validateAgentState(value) {
     Object.keys(value).every((key) => ROOT_KEYS.includes(key) || OPTIONAL_ROOT_KEYS.includes(key)) &&
     ROOT_KEYS.every((key) => Object.hasOwn(value, key)) &&
     validBackground(value) &&
+    validAccount(value.account) &&
     value.v === 1 &&
     [value.paneId, value.provider, value.launchToken].every(isId) &&
     isTime(value.startedAt) &&
@@ -870,6 +876,7 @@ export function reduceAgentState(state, event, now = Date.now()) {
     target.hookSeen = true
     target.lastHookAt = event.at
     trackBackground(next, event)
+    trackAccount(next, event)
   }
   // A live observation can reconfirm a recovered state, but must not resurrect
   // an old completion notification that disappeared while unconfirmed.
@@ -904,6 +911,14 @@ function trackBackground(next, event) {
     next.background = next.background.filter((id) => id !== event.agentId)
     if (Array.isArray(next.backgroundSince)) next.backgroundSince = next.backgroundSince.filter((_, j) => j !== i)
   }
+}
+
+// Its Claude account: suspended (a failed turn that says so), or usable (a
+// turn answered since). The window keeps it for the account (accountHold.js).
+function trackAccount(next, event) {
+  if (next.provider !== 'claude' || event.agentId) return
+  if (event.event === 'StopFailure' && ACCOUNT_HOLDS.includes(event.hold)) next.account = { hold: event.hold, at: event.at }
+  else if (event.event === 'Stop') next.account = { hold: null, at: event.at }
 }
 
 // The agent ended its turn (idle) while its own background work goes on:
@@ -976,6 +991,7 @@ export function publicAgentState(state, now = Date.now()) {
     // The last list a lead Stop gave (ids only, and when): the chat view's
     // background-task dock drops what the agent no longer lists.
     ...(isTime(state.backgroundAt) ? { backgroundIds: [...backgroundOf(state)], backgroundListedAt: state.backgroundAt } : {}),
+    ...(state.account ? { account: { ...state.account } } : {}),
     children: state.children.map((child) => ({
       agentId: child.agentId,
       sessionId: child.sessionId,

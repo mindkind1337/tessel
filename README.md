@@ -265,6 +265,9 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   usage limit, interrupted, idle. It comes from the agents' own hooks, with the
   screen as a fallback, and shows as a dot on the agent's logo in its pane and
   in the sidebar.
+- **Suspended accounts**: when Anthropic puts a Claude account on hold or disables its
+  organization, Tessel says so once, with a link to the details, and marks that account in its
+  panes, in the usage menu and in the account settings, until it answers again.
 - **Sub-agents**: the ones an agent starts (Claude Code, Codex, OpenCode,
   Cline…) show under it, with their type, model and state.
 - **Yolo mode**: run agents without permission prompts, everywhere or only in

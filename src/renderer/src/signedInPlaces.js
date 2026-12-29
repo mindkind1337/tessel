@@ -19,7 +19,13 @@ export function accountKey(e) {
   return who ? `${e.agent}|${who}` : null
 }
 
-const newerSub = (a, b) => (!a ? b || null : !b ? a : (b.checkedAt || 0) > (a.checkedAt || 0) ? b : a)
+const newerSub = (a, b) => {
+  if (!a || !b) return a || b || null
+  const sub = (b.checkedAt || 0) > (a.checkedAt || 0) ? b : a
+  // Suspended by either sign-in's word: it is one account.
+  const hold = a.hold || b.hold
+  return hold ? { ...sub, hold } : sub
+}
 
 // The subscription an account's row shows (a Claude account), from its
 // sign-ins' own checks: this PC's check when it is signed in here (a host's

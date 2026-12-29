@@ -50,6 +50,7 @@ import { detectTaskDone } from '../agentLimit'
 import { modelLabel } from '../../../shared/modelLabel'
 import { paneAccount, accountChoices, accountSubscription, shortAccount } from '../accountChoices'
 import { planInfo, paneWarnText } from '../claudePlan'
+import { ownHold } from '../accountHold'
 import { grokPlanInfo, grokSignIn, musePlanInfo, museSignIn, refreshGrokSignIn } from '../grokPlan'
 import { HOST_ACCOUNT_AGENTS, hostAccountChoices, hostEntry, hostPaneAccount, isDefaultHostAccount, recheckAfterTurn, refreshHostAccounts, unwatchHostAccounts, watchHostAccounts } from '../hostAccounts'
 import { modelFromScreen, modelFromSwitchLine, museFooterModel } from '../../../shared/screenModel'
@@ -231,6 +232,8 @@ function accountNotesOf(withCheckHint) {
 const accountPlan = computed(() => {
   const n = props.node
   if (!isAgent.value || n.agentId !== 'claude') return null
+  const said = ownHold(n, agentStates[n.id])
+  if (said) return planInfo(said)
   if (n.remoteHostId) {
     const e = hostEntry(n.remoteHostId, 'claude', n.hostAccount)
     return e && e.sub ? planInfo(e.sub) : null

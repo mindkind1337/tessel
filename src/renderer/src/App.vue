@@ -31,7 +31,8 @@ import { channelHead, leadHead, reviewRequest, teammateHead } from '../../shared
 import { notePanes } from './paneSessionTrail'
 import { notePaneHosts } from './paneHosts'
 import LaunchMenu from './components/LaunchMenu.vue'
-import { accountChoices, refreshAccountChoices, setOpenPanesSource } from './accountChoices'
+import { createAccountHold, RESTRICTED_URL } from './accountHold'
+import { accountChoices, paneAccount, refreshAccountChoices, setOpenPanesSource } from './accountChoices'
 import { limitClock, limitWhen as limitWhenOf, limitUntilEn, pickReplacement, leadLimitText, leadFreeText, handOverText, otherAccounts } from './limitFlow'
 import { HOST_ACCOUNT_AGENTS, checkHostAccountsNow, defaultHostAccount, hostAccountChoice, hostAccountsOf, hostEntry, hostPaneFolder, refreshHostAccounts, setDefaultHostAccount, validHostAccount } from './hostAccounts'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -8207,14 +8208,36 @@ function revealFolder(path) {
 // One subscription supplies the whole app. A slow initial snapshot must not
 // overwrite an update already received while IPC was awaiting the response.
 let agentStateRevision = 0
+// A Claude account Anthropic suspended, as its agents say it: kept for the
+// account, and said once (accountHold.js).
+const followAccountHold = createAccountHold({
+  findLeaf,
+  mark: (accountId, report) => window.shellApi.accounts?.markHold?.(accountId, report)?.catch?.(() => {}),
+  announce: (node, kind) => {
+    const name = paneAccount('claude', node.accountId)?.name
+    const pane = node.paneName || node.title || ''
+    const text =
+      kind === 'disabled'
+        ? t('app.account.disabled', 'Anthropic disabled the organization of the Claude account of {{who}}: its agents cannot work. Contact its admin or Claude support.', { who: name || pane })
+        : t('app.account.hold', 'Anthropic suspended the Claude account of {{who}}: its agents cannot work.', { who: name || pane })
+    showToast(text, {
+      kind: 'error',
+      timeout: 20000,
+      ...(kind === 'hold' ? { action: { label: t('app.account.holdDetails', 'See details or appeal'), run: () => openExternalUrl(RESTRICTED_URL) } } : {})
+    })
+  }
+})
 const offAgentState = window.shellApi.onAgentState?.((states) => {
   agentStateRevision++
   applyAgentStates(states)
+  followAccountHold(states)
 })
 if (window.shellApi.agentStates) {
   const revision = agentStateRevision
   window.shellApi.agentStates().then((states) => {
-    if (revision === agentStateRevision) applyAgentStates(states)
+    if (revision !== agentStateRevision) return
+    applyAgentStates(states)
+    followAccountHold(states)
   }).catch(() => {})
 }
 onBeforeUnmount(() => offAgentState?.())
