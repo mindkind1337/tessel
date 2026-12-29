@@ -57,7 +57,7 @@ import { modelFromScreen, modelFromSwitchLine, museFooterModel } from '../../../
 import { findFileRefs, pickFileLinks } from '../../../shared/fileLinks'
 import { guestFileTarget } from '../liveShareGuestLinks'
 import { logicalLine, rangeOf, onRow } from '../links/terminalLinkLines'
-import { createCwdTracker, linkTarget, paneLinkMode } from '../links/terminalLinkPaths'
+import { createCwdTracker, fileUriPath, linkTarget, paneLinkMode } from '../links/terminalLinkPaths'
 import { findCommitRefs } from '../links/commitRefs'
 import { commitTarget, commitTip, paneCommitRoot, resolveCommit } from '../links/commitLinks'
 import { openTarget as routeTarget } from '../links/openTarget'
@@ -3262,13 +3262,16 @@ function dismissSignIn() {
 // http, https and mailto through). In a Live Share host's pane: filtered,
 // in the Live Share browser (App.vue openGuestUrl), never the router.
 // force: the sign-in banner's button (not a click in the terminal).
+// A program holds the mouse. On an SSH host that is tmux, always, by Tessel's
+// own setting (sshHostBridge.js "mouse on"): a plain click on a link opens it
+// there, as on a file's path.
+const mouseOwned = () => !!term && !props.node.remoteHostId && term.modes.mouseTrackingMode !== 'none'
 function openLink(uri, event, force = false, where = null) {
   linkClickAt = performance.now()
   // The sign-in page clicked in the terminal (or only the first row of it, a
   // URL the program wrapped itself): the banner asks where to open it whole.
   if (!force && signIn.value && signIn.value.url && props.node.backend !== 'liveshare' && wholeSignInUrl(uri, signIn.value.url) === signIn.value.url) {
-    const mouseOwned = !!term && term.modes.mouseTrackingMode !== 'none'
-    if (!mouseOwned || linkClickOpens(term.modes.mouseTrackingMode, event)) askWhereSignIn()
+    if (!mouseOwned() || linkClickOpens(term.modes.mouseTrackingMode, event)) askWhereSignIn()
     return
   }
   if (props.node.backend === 'liveshare') {
@@ -3276,14 +3279,28 @@ function openLink(uri, event, force = false, where = null) {
     return
   }
   // A program with the mouse owns plain clicks: Ctrl/Cmd/Shift opens.
-  const mouseTaken = !force && !!term && term.modes.mouseTrackingMode !== 'none'
+  const mouseTaken = !force && mouseOwned()
   if (mouseTaken && !linkClickOpens(term.modes.mouseTrackingMode, event)) return
-  // Web pages and mail addresses only: a file: (or any other) link a program
-  // prints never opens from here, whatever computer the program runs on.
+  if (/^file:/i.test(String(uri || '').trim())) return openFileUri(uri)
+  // Web pages and mail addresses only: any other link a program prints never
+  // opens from here, whatever computer the program runs on.
   if (!/^(https?:\/\/|mailto:)/i.test(String(uri || '').trim())) return
   // With the mouse taken, Shift/Cmd/Ctrl only lets the click through: the default browser.
   if (ctx.openTarget) return ctx.openTarget(uri, { event: mouseTaken || where ? undefined : event, external: where === 'system', builtin: where === 'builtin' })
   if (window.shellApi.openExternal) window.shellApi.openExternal(uri)
+}
+// A file: link a program printed: the file of the computer it runs on, looked
+// up like a path written in the terminal. Only ever shown inside Tessel (its
+// text can hide its address): never VS Code nor the file's own program.
+let paneLinkContext = null
+async function openFileUri(uri) {
+  const lc = paneLinkContext ? await paneLinkContext().catch(() => null) : null
+  const path = lc && fileUriPath(uri, lc.mode)
+  const tg = path && linkTarget(path, lc)
+  const res = tg && window.shellApi.resolveFiles ? await window.shellApi.resolveFiles({ cwd: tg.cwd, paths: [tg.query], detail: true }).catch(() => null) : null
+  const found = res && res[tg.query]
+  if (found && found.path) return openFileRef(found.path, { path }, null, found.kind)
+  if (ctx.toast) ctx.toast(t('pane.file.openFailed', 'Could not open {{path}}', { path: path || uri }), { timeout: 5000 })
 }
 // "Always select with the mouse" (deviceLogin.js clickPassesThrough): a
 // drag selects, a plain single click still reaches a program that asked for
@@ -3353,8 +3370,7 @@ function showLinkTip(event, uri) {
 }
 // Hover text for a link while a program takes the mouse.
 function mouseTakenHint() {
-  const mode = term && term.modes.mouseTrackingMode
-  if (!mode || mode === 'none') return ''
+  if (!mouseOwned()) return ''
   return t('pane.link.ctrlClick', 'Shift+click to open')
 }
 function hideLinkTip() {
@@ -3598,8 +3614,8 @@ onMounted(() => {
     // Codex and others print their links this way). Without this, xterm
     // asks in a browser popup "WARNING: This link could potentially be
     // dangerous" and opens it in a new Electron window.
-    // mailto: links too (allowNonHttpProtocols); the router opens web pages
-    // and mail addresses only. Hovering one shows its real address.
+    // mailto: and file: links too (allowNonHttpProtocols); openLink drops any
+    // other. Hovering one shows its real address.
     linkHandler: {
       activate: (e, uri) => openLink(uri, e),
       hover: (e, uri) => showLinkTip(e, uri),
@@ -3744,6 +3760,7 @@ onMounted(() => {
     if (mode === 'wsl') lc.distro = await wslDistro()
     return lc
   }
+  paneLinkContext = linkContext
   // A file or folder path (src/app.js:12:5, C:\x\y.ts:3, "a b/c.md", ~/x,
   // src/components/...) that exists: a click opens it at that line, a folder
   // in the Files panel. Checked on disk (an SSH pane: on the host, over its

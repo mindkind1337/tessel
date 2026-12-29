@@ -226,7 +226,8 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   session's history (the arrow keys stay the shell's history; a full-screen
   program such as Claude Code's full-screen view, `less` or `vim` gets
   PageUp/PageDown per notch), and a selection made in it reaches the
-  clipboard. The server's own `tmux` is
+  clipboard. A link an agent writes there with a text of its own opens with a
+  click, as on this computer (tmux 3.4 or later). The server's own `tmux` is
   used; when it has none, Tessel puts its own statically built `tmux` in
   `~/.tessel-server/bin` there (Linux x86_64 and arm64, no root needed, checked
   against its checksum on the host, run once to prove the home folder may run

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { osc7Path, createCwdTracker, paneLinkMode, linkTarget, localPath, wslToWindows, normalizePosix } from '../links/terminalLinkPaths'
+import { fileUriPath, osc7Path, createCwdTracker, paneLinkMode, linkTarget, localPath, wslToWindows, normalizePosix } from '../links/terminalLinkPaths'
 
 describe('the shell current folder (OSC 633 / OSC 7)', () => {
   it('OSC 7 file URLs, percent-decoded', () => {
@@ -23,6 +23,22 @@ describe('the shell current folder (OSC 633 / OSC 7)', () => {
     expect(t.get()).toBe('/home/me/a;b')
     t.feed633('P;HasRichCommandDetection=True')
     expect(t.get()).toBe('/home/me/a;b')
+  })
+})
+
+describe('a file: link a program printed', () => {
+  it('its path, on the computer the program runs on', () => {
+    expect(fileUriPath('file:///C:/Users/me/a%20b.html')).toBe('C:/Users/me/a b.html')
+    expect(fileUriPath('file://localhost/C:/a.html#L12')).toBe('C:/a.html')
+    expect(fileUriPath('file:///srv/a%23b.html?x=1', 'ssh')).toBe('/srv/a#b.html')
+    expect(fileUriPath('file://web-1/srv/a.html', 'ssh')).toBe('/srv/a.html')
+  })
+  it('never a network share, nor another scheme', () => {
+    expect(fileUriPath('file://evil.example/share/a.html')).toBe(null)
+    expect(fileUriPath('file:////evil.example/share/a.html')).toBe(null)
+    expect(fileUriPath('file:///%2Fevil.example/share/a.html')).toBe(null)
+    expect(fileUriPath('https://example.com/a.html')).toBe(null)
+    expect(fileUriPath('file:///a%0Ab')).toBe(null)
   })
 })
 

@@ -135,6 +135,10 @@ const tmuxBin = (bin) => (bin === OWN_TMUX ? OWN_TMUX : 'tmux')
 // its own wheel (its key table, not this root one);
 // and, when tmux takes it (3.2+), no prefix key: a detach would end the pane
 // and its session.
+// Links with a text of their own (OSC 8, how Claude Code writes them) reach the
+// pane only when tmux (3.4+) is told that terminal takes them: without it, their
+// address is dropped and the text stays, blue and dead. One fixed place in the
+// list: a reconnect sets it again without adding to it.
 // Nothing here is interpolated unquoted: the name is sanitized, the inner
 // command single-quoted, bin one of two fixed strings (tmuxBin).
 export function tmuxCommand(paneId, inner, { reattach = false, version = null, bin = 'tmux' } = {}) {
@@ -150,7 +154,8 @@ export function tmuxCommand(paneId, inner, { reattach = false, version = null, b
     `bind-key -n WheelUpPane if-shell -Ft= "#{mouse_any_flag}" "send-keys -M" "if-shell -Ft= '#{alternate_on}' 'send-keys PPage' 'copy-mode -e; send-keys -M'"`,
     `bind-key -n WheelDownPane if-shell -Ft= "#{mouse_any_flag}" "send-keys -M" "if-shell -Ft= '#{alternate_on}' 'send-keys NPage' 'send-keys -M'"`,
     `set-option -ga terminal-overrides ',xterm-256color:RGB:Ms=\\E]52;%p1%s;%p2%s\\007'`,
-    ...(atLeast(version, 3, 2) ? ['set-option -g prefix None'] : [])
+    ...(atLeast(version, 3, 2) ? ['set-option -g prefix None'] : []),
+    ...(atLeast(version, 3, 4) ? [`set-option -g 'terminal-features[90]' xterm-256color:hyperlinks`] : [])
   ]
   const tmux = `exec ${tmuxBin(bin)} -u -L ${TMUX_SOCKET} ${options.join(' \\; ')} \\; new-session ${reattach ? '-A -D ' : ''}-s ${name} ${shellQuote(inner)}`
   return reattach ? tmux : `${tmuxKillCommand(paneId, bin)}; ${tmux}`

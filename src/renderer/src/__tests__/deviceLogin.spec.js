@@ -328,7 +328,7 @@ describe('TerminalPane sign-in banner and clicks', () => {
     expect(pane).toContain('detectDeviceLogin(lines, { wrapped, cols: term.cols })')
   })
   it('the link gate and the hover hint', () => {
-    expect(pane).toContain("const mouseTaken = !force && !!term && term.modes.mouseTrackingMode !== 'none'")
+    expect(pane).toContain("const mouseOwned = () => !!term && !props.node.remoteHostId && term.modes.mouseTrackingMode !== 'none'")
     expect(pane).toContain('if (mouseTaken && !linkClickOpens(term.modes.mouseTrackingMode, event)) return')
     expect(pane).toContain("t('pane.link.ctrlClick', 'Shift+click to open')")
     // Shift/Cmd/Ctrl lets a terminal click through; the router's other-browser flag is not used.

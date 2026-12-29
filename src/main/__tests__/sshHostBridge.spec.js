@@ -443,12 +443,12 @@ describe('persistent sessions (tmux)', () => {
     expect(tmuxKillCommand('pane.1:a')).toBe('tmux -L tessel kill-session -t =tessel-pane1a >/dev/null 2>&1')
     const first = tmuxCommand('pane.1:a', PLAIN, { version: v34 })
     expect(first).toBe(
-      `tmux -L tessel kill-session -t =tessel-pane1a >/dev/null 2>&1; exec tmux -u -L tessel ${OPTS} \\; set-option -g prefix None \\; ` +
+      `tmux -L tessel kill-session -t =tessel-pane1a >/dev/null 2>&1; exec tmux -u -L tessel ${OPTS} \\; set-option -g prefix None \\; set-option -g 'terminal-features[90]' xterm-256color:hyperlinks \\; ` +
         `new-session -s tessel-pane1a 'cd -- '\\''/srv/it'\\''\\'\\'''\\''s here'\\'' && exec "$SHELL" -l'`
     )
     expect(first).not.toMatch(/new-session -A/)
     const again = tmuxCommand('pane.1:a', PLAIN, { reattach: true, version: v34 })
-    expect(again).toBe(`exec tmux -u -L tessel ${OPTS} \\; set-option -g prefix None \\; new-session -A -D -s tessel-pane1a ${first.slice(first.indexOf(" 'cd -- ") + 1)}`)
+    expect(again).toBe(`exec tmux -u -L tessel ${OPTS} \\; set-option -g prefix None \\; set-option -g 'terminal-features[90]' xterm-256color:hyperlinks \\; new-session -A -D -s tessel-pane1a ${first.slice(first.indexOf(" 'cd -- ") + 1)}`)
     expect(again).not.toMatch(/kill-session/)
     for (const c of [first, again, tmuxKillCommand('p')]) {
       // The mouse is on (the wheel scrolls the history), the pane keeps its look: no status bar.
@@ -469,6 +469,11 @@ describe('persistent sessions (tmux)', () => {
     expect(parseTmuxVersion('tmux master')).toBe(null)
     for (const v of [{ major: 3, minor: 2 }, { major: 3, minor: 4 }, { major: 4, minor: 0 }]) expect(tmuxCommand('p', LOGIN, { version: v })).toContain('set-option -g prefix None')
     for (const v of [{ major: 3, minor: 1 }, { major: 2, minor: 9 }, null]) expect(tmuxCommand('p', LOGIN, { version: v })).not.toContain('prefix')
+  })
+
+  it('tmux 3.4+ is told to pass the addresses of links on (older ones do not know how)', () => {
+    for (const v of [{ major: 3, minor: 4 }, { major: 4, minor: 0 }]) expect(tmuxCommand('p', LOGIN, { version: v })).toContain('xterm-256color:hyperlinks')
+    for (const v of [{ major: 3, minor: 3 }, null]) expect(tmuxCommand('p', LOGIN, { version: v })).not.toContain('hyperlinks')
   })
 
   it("the probe names the tmux to use: the host's own on its PATH, else Tessel's copy in ~/.tessel-server/bin, and the commands take that one", () => {

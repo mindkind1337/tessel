@@ -37,6 +37,20 @@ export function osc7Path(data) {
   return path && !CONTROL.test(path) && path.length <= MAX_PATH ? path : null
 }
 
+// The path of a file: link a program printed, as linkTarget() takes it, or null.
+// A WSL distro or an SSH host names itself in it (ls --hyperlink): dropped. On
+// this PC another computer's name is a network share, never opened.
+export function fileUriPath(uri, mode = 'local') {
+  const s = String(uri || '').trim()
+  const path = osc7Path(s)
+  if (!path || /^\/{2}/.test(path)) return null
+  const host = s.slice(7, s.indexOf('/', 7))
+  if (mode === 'local' && host && !/^localhost$/i.test(host)) return null
+  // Its #L12 or ?query is not part of the name (a "#" in a name is written %23).
+  const bare = osc7Path(s.replace(/[?#].*$/, ''))
+  return bare && /^\/[A-Za-z]:(?:\/|$)/.test(bare) ? bare.slice(1) : bare
+}
+
 // The shell's current folder, from its OSC 633 and OSC 7 reports (the last
 // one wins).
 export function createCwdTracker() {
