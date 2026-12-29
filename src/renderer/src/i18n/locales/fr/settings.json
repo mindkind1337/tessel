@@ -676,6 +676,8 @@
       "windowsHint": "Quand un agent termine pendant que l'application est en arrière-plan",
       "bell": "Sonnerie du terminal",
       "bellHint": "Un terminal en arrière-plan émet un caractère de sonnerie.",
+      "github": "Nouveaux tickets et PR GitHub",
+      "githubHint": "Comptés sur le bouton Tickets pour vos projets ouverts, quand quelqu'un d'autre en ouvre un dans un dépôt que vous gérez. Vérifiés toutes les 10 minutes avec l'outil GitHub (gh).",
       "inApp": "Alertes dans l'application",
       "inAppHint": "Quand un agent termine dans un panneau que vous ne regardez pas",
       "sound": "Son",

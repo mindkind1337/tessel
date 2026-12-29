@@ -7982,7 +7982,32 @@ pre.confirm-code {
   position: relative;
 }
 
-/* Unread: the count beside the bell, never over it. */
+/* New issues and pull requests in the toolbar's Issues menu (githubWatch.js). */
+.toolbar-menu-item.github-fresh {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  line-height: 1.35;
+  max-width: 340px;
+}
+.github-fresh-title,
+.github-fresh-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.github-fresh-meta {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* Unread: the count beside the bell (or the issues), never over it. */
+.menu-group .tb-icon.counted,
 .notif-wrap .tb-icon.counted {
   display: inline-flex;
   align-items: center;

@@ -331,6 +331,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // of the alert sound.
   notificationsEnabled: true,
   notifyTerminalBell: false,
+  // New issues and pull requests of your projects' GitHub repositories (githubWatch.js).
+  githubWatch: true,
   notifySuppressWhenFocused: true,
   notificationVolume: 100,
 

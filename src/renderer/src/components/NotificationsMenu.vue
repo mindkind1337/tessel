@@ -6,7 +6,7 @@ import { notifications, unreadCount, setRead, markAllRead, clearNotifications } 
 import { formatWhen } from '../timeFormat'
 import { t } from '../i18n'
 
-const emit = defineEmits(['focus-pane'])
+const emit = defineEmits(['focus-pane', 'open-url'])
 const open = ref(false)
 const root = ref(null)
 
@@ -20,6 +20,7 @@ function openEntry(n) {
   setRead(n.id, true)
   open.value = false
   if (n.paneId) emit('focus-pane', n.paneId)
+  else if (n.url) emit('open-url', n.url)
 }
 </script>
 

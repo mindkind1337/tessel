@@ -39,7 +39,7 @@ describe('issue integration IPC boundary', () => {
     })
     expect(handlers.has('github:exec')).toBe(false)
     expect(handlers.has('linear:graphql')).toBe(false)
-    expect(handlers.size).toBe(18) // github: +failingLogs, +reviewThreads (read only), +chooseRepo
+    expect(handlers.size).toBe(19) // github: +failingLogs, +reviewThreads (read only), +chooseRepo, +watch (read only)
     expect(handlers.has('github:chooseRepo')).toBe(true)
     const query = {
       cwd: 'C:/project/copy',

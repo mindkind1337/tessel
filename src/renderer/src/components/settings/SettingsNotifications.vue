@@ -65,6 +65,13 @@ function previewSound() {
             :disabled="!settings.notificationsEnabled"
           />
         </label>
+        <label class="set-row set-row-nested">
+          <div class="set-label">
+            {{ t('settings.alerts.github', 'New GitHub issues and pull requests') }}
+            <span class="set-hint">{{ t('settings.alerts.githubHint', 'Counted on the Issues button for your open projects, when someone else opens one in a repository you maintain. Checked every 10 minutes with the GitHub CLI (gh).') }}</span>
+          </div>
+          <input v-model="settings.githubWatch" type="checkbox" class="set-switch" data-test="github-watch" />
+        </label>
         <label class="set-row set-row-nested" :class="{ 'set-disabled': !settings.notificationsEnabled }">
           <div class="set-label">
             {{ t('settings.alerts.suppress', 'Suppress while focused') }}

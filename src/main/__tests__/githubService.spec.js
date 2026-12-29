@@ -67,6 +67,38 @@ afterAll(async () => {
 })
 
 describe('GitHub service read contracts', () => {
+  it('watch: what others opened in a repository you maintain, never your own or a bot\'s', async () => {
+    let permission = 'ADMIN'
+    const make = () =>
+      fixture((_file, args) => {
+        if (args[0] === 'api') return response({ login: 'Me' })
+        if (args[0] === 'issue') return response([issue(11), issue(12, { author: { login: 'me' } })])
+        return response([pr(13), pr(14, { author: { login: 'app/dependabot', is_bot: true } })])
+      })
+    const { service, runner, calls } = make()
+    const real = runner.getMockImplementation()
+    runner.mockImplementation((file, args, options) => (args.includes('viewerPermission') ? response({ viewerPermission: permission }) : real(file, args, options)))
+    const found = await service.watch({ cwd })
+    expect(found).toMatchObject({ ok: true, followed: true, repo: 'owner/project' })
+    expect(found.items.map((i) => [i.kind, i.number, i.author])).toEqual([['issues', 11, 'octo'], ['prs', 13, 'octo']])
+    expect(calls.some((c) => c.args.includes('create') || c.args.includes('edit'))).toBe(false)
+    // Someone else's repository: not read further.
+    permission = 'READ'
+    const other = make()
+    const otherReal = other.runner.getMockImplementation()
+    other.runner.mockImplementation((file, args, options) => (args.includes('viewerPermission') ? response({ viewerPermission: permission }) : otherReal(file, args, options)))
+    expect(await other.service.watch({ cwd })).toEqual({ ok: true, followed: false })
+    expect(other.calls.some((c) => c.args[1] === 'list')).toBe(false)
+  })
+  it('watch: a folder without a GitHub repository, or a remote project, is not followed', async () => {
+    const none = fixture()
+    none.runner.mockResolvedValue({ code: 1, stdout: '', stderr: 'fatal: not a git repository' })
+    expect(await none.service.watch({ cwd })).toEqual({ ok: true, followed: false })
+    const context = vi.fn()
+    const far = fixture(undefined, { remote: { isRemote: () => true, context } })
+    expect(await far.service.watch({ cwd: 'remote' })).toEqual({ ok: true, followed: false })
+    expect(context).not.toHaveBeenCalled()
+  })
   it('reports install/auth/repository status without returning credential output', async () => {
     const { service, calls } = fixture((_file, args) => ({
       code: 0,

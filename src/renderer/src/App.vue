@@ -113,6 +113,7 @@ import { createHostCommands } from './liveShareCommands'
 import { otherConnectorsOff } from '../../shared/otherConnectors'
 import AgentAccountApproval from './components/AgentAccountApproval.vue'
 import AgentApprovalExpired from './components/AgentApprovalExpired.vue'
+import { createGithubWatch } from './githubWatch'
 import GitHubDialog from './components/GitHubDialog.vue'
 import LinearDialog from './components/LinearDialog.vue'
 import { createExternalIssueStarter } from './externalIssues'
@@ -278,11 +279,16 @@ const githubOpen = ref(false)
 const linearOpen = ref(false)
 const githubBusy = ref(false)
 const linearBusy = ref(false)
-watch(githubOpen, (open) => { if (!open) githubBusy.value = false })
+watch(githubOpen, (open) => {
+  if (open) return
+  githubBusy.value = false
+  githubItem.value = null
+})
 watch(linearOpen, (open) => { if (!open) linearBusy.value = false })
 const issueWorkspaceId = ref(null)
 const issueWorkspace = computed(() => wsById(issueWorkspaceId.value))
 const githubTaskContext = ref(null)
+const githubItem = ref(null) // { kind, number }: the dialog opens on it
 function openGitHub(task = null) {
   closeMenus()
   paletteOpen.value = false
@@ -290,6 +296,46 @@ function openGitHub(task = null) {
   githubTaskContext.value = task?.worktree ? { cwd: task.worktree.path, base: task.worktree.baseBranch || '' } : null
   githubOpen.value = true
 }
+// New issues and pull requests of the open projects (githubWatch.js).
+const githubWatch = createGithubWatch({
+  projects: () => workspaces.value.filter((w) => w.cwd && !w.remote && !w.liveShare).map((w) => ({ wsId: w.id, cwd: w.cwd })),
+  read: (cwd) => (window.shellApi.github?.watch ? window.shellApi.github.watch({ cwd }) : null),
+  enabled: () => settings.githubWatch !== false,
+  announce: announceGithub
+})
+const githubFresh = computed(() => githubWatch.state.fresh)
+function openGitHubItem(item) {
+  if (!wsById(item.wsId)) return openExternalUrl(item.url)
+  openGitHub({ wsId: item.wsId })
+  githubItem.value = { kind: item.kind, number: item.number, title: item.title }
+}
+function openGitHubUrl(url) {
+  const item = githubWatch.find(url)
+  if (item) openGitHubItem(item)
+  else openExternalUrl(url)
+}
+function announceGithub(repo, items) {
+  if (settings.notificationsEnabled === false) return
+  const [item] = items
+  const title =
+    items.length > 1
+      ? t('app.github.newMany', '{{count}} issues and pull requests wait on {{repo}}', { count: items.length, repo })
+      : item.kind === 'prs'
+        ? t('app.github.newPr', '{{author}} opened a pull request on {{repo}}', { author: item.author, repo })
+        : t('app.github.newIssue', '{{author}} opened an issue on {{repo}}', { author: item.author, repo })
+  const body = items.slice(0, 3).map((i) => `#${i.number} ${i.title}`).join('\n') // i18n-ignore
+  addNotification({ kind: 'github', title, body, url: item.url })
+  playAlertSound(settings.alertSound, settings.notificationVolume)
+  showToast(`${title}: ${items.length > 1 ? body.replaceAll('\n', ' · ') : body}`, { kind: 'attention', timeout: 12000, action: { label: t('app.common.show', 'Show'), run: () => openGitHubItem(item) } })
+  nativeNotify({ title, body })
+}
+const githubWatchStart = setTimeout(() => githubWatch.check(), 20000)
+const githubWatchTimer = setInterval(() => githubWatch.check(), 60000)
+onBeforeUnmount(() => {
+  clearTimeout(githubWatchStart)
+  clearInterval(githubWatchTimer)
+})
+watch(() => settings.githubWatch, () => githubWatch.check())
 function openLinear() {
   closeMenus()
   paletteOpen.value = false
@@ -15495,7 +15541,7 @@ onBeforeUnmount(() => {
         <span v-if="barShowsAny('usage', 'notifications')" class="toolbar-sep"></span>
 
         <UsageMenu v-if="barShows('usage')" :host-usage="liveShare.hostUsage()" :host-name="liveShare.state.guest.host || ''" @details="openSettingsAt('stats')" @accounts="(where) => openSettingsAt('accounts', where)" />
-        <NotificationsMenu v-if="barShows('notifications')" @focus-pane="focusPane" />
+        <NotificationsMenu v-if="barShows('notifications')" @focus-pane="focusPane" @open-url="openGitHubUrl" />
         <span v-if="barShowsPin" class="toolbar-sep"></span>
         <!-- The pin and, while pinned, the opacity slider and click-through:
              one group that never goes into the narrow window's menu (it
@@ -15596,10 +15642,20 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <div v-if="barShows('issues')" class="menu-group tb-secondary" @pointerdown.stop>
-          <button class="tb-icon" :aria-label="t('app.toolbar.issues', 'Issues')" :title="t('app.toolbar.issuesTitle', 'GitHub and Linear issues')" aria-haspopup="menu" :aria-expanded="openMenu === 'issues'" @click="toggleMenu('issues')">
+          <button class="tb-icon" :class="{ counted: githubFresh.length }" :aria-label="t('app.toolbar.issues', 'Issues')" :title="githubFresh.length ? t('app.github.count', 'GitHub: {{count}} new issues and pull requests', { count: githubFresh.length }) : t('app.toolbar.issuesTitle', 'GitHub and Linear issues')" data-test="toolbar-issues" aria-haspopup="menu" :aria-expanded="openMenu === 'issues'" @click="toggleMenu('issues')">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.7" stroke="currentColor" stroke-width="1.3" /><path d="M8 4.5v4M8 11h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            <span v-if="githubFresh.length" class="notif-badge" data-test="github-count">{{ githubFresh.length > 99 ? '99+' : githubFresh.length }}</span>
           </button>
           <div v-if="openMenu === 'issues'" class="toolbar-menu align-right" role="menu">
+            <template v-if="githubFresh.length">
+              <div class="menu-label">{{ t('app.github.new', 'New on GitHub') }}</div>
+              <button v-for="item in githubFresh.slice(0, 8)" :key="item.url" class="toolbar-menu-item github-fresh" role="menuitem" data-test="github-fresh" :title="`${item.repo}#${item.number} ${item.title}`" @click="openGitHubItem(item)">
+                <span class="github-fresh-title">#{{ item.number }} {{ item.title }}</span>
+                <span class="github-fresh-meta">{{ item.repo }} · {{ item.author }}</span>
+              </button>
+              <button class="toolbar-menu-item" role="menuitem" data-test="github-seen" @click="githubWatch.seen(githubFresh.map((item) => item.url))">{{ t('app.github.markSeen', 'Mark all as seen') }}</button>
+              <div class="menu-sep"></div>
+            </template>
             <button class="toolbar-menu-item" role="menuitem" @click="openGitHub()">{{ t('app.toolbar.githubIssues', 'GitHub issues and PRs') }}</button>
             <button class="toolbar-menu-item" role="menuitem" @click="openLinear">{{ t('app.toolbar.linearIssues', 'Linear issues') }}</button>
           </div>
@@ -15758,7 +15814,7 @@ onBeforeUnmount(() => {
         <div class="menu-group tb-more" @pointerdown.stop>
           <button
             class="tb-icon"
-            :class="{ open: openMenu === 'more' }"
+            :class="{ open: openMenu === 'more', counted: githubFresh.length }"
             :title="t('app.toolbar.moreTitle', 'More: Live Share, issues, broadcast, layout, panels')"
             :aria-label="t('app.toolbar.more', 'More')"
             aria-haspopup="menu"
@@ -15769,8 +15825,18 @@ onBeforeUnmount(() => {
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <circle cx="3.2" cy="8" r="1.5" /><circle cx="8" cy="8" r="1.5" /><circle cx="12.8" cy="8" r="1.5" />
             </svg>
+            <span v-if="githubFresh.length" class="notif-badge">{{ githubFresh.length > 99 ? '99+' : githubFresh.length }}</span>
           </button>
           <div v-if="openMenu === 'more'" class="toolbar-menu align-right" role="menu" data-test="toolbar-more-menu">
+            <template v-if="githubFresh.length">
+              <div class="menu-label">{{ t('app.github.new', 'New on GitHub') }}</div>
+              <button v-for="item in githubFresh.slice(0, 8)" :key="item.url" class="toolbar-menu-item github-fresh" role="menuitem" :title="`${item.repo}#${item.number} ${item.title}`" @click="openGitHubItem(item)">
+                <span class="github-fresh-title">#{{ item.number }} {{ item.title }}</span>
+                <span class="github-fresh-meta">{{ item.repo }} · {{ item.author }}</span>
+              </button>
+              <button class="toolbar-menu-item" role="menuitem" @click="githubWatch.seen(githubFresh.map((item) => item.url))">{{ t('app.github.markSeen', 'Mark all as seen') }}</button>
+              <div class="menu-sep"></div>
+            </template>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => openLiveShare())">
               <span class="menu-item-name">{{ t('liveShare.toolbar.label', 'Live Share') }}</span>
             </button>
@@ -16221,7 +16287,7 @@ onBeforeUnmount(() => {
       @select="chooseRemoteFolder"
       @close="closeRemoteFolder"
     />
-    <GitHubDialog v-if="githubOpen" :cwd="(issueWorkspace && gitKeyOf(issueWorkspace)) || ''" :pr-cwd="githubTaskContext?.cwd || ''" :pr-base="githubTaskContext?.base || ''" :initial-mode="githubTaskContext ? 'createPr' : ''" :agents="taskAgentKinds" :default-agent="settings.defaultAgent || ''" :start-issue="prepareLinkedIssue" :pr-agents="githubPrAgents" :send-prompt="sendGithubPrompt" @busy="githubBusy = $event" @close="githubOpen = false" />
+    <GitHubDialog v-if="githubOpen" :cwd="(issueWorkspace && gitKeyOf(issueWorkspace)) || ''" :pr-cwd="githubTaskContext?.cwd || ''" :pr-base="githubTaskContext?.base || ''" :initial-mode="githubTaskContext ? 'createPr' : ''" :initial-item="githubItem" @viewed="githubWatch.seen" :agents="taskAgentKinds" :default-agent="settings.defaultAgent || ''" :start-issue="prepareLinkedIssue" :pr-agents="githubPrAgents" :send-prompt="sendGithubPrompt" @busy="githubBusy = $event" @close="githubOpen = false" />
     <LinearDialog v-if="linearOpen" :cwd="issueWorkspace?.cwd || ''" :agents="taskAgentKinds" :default-agent="settings.defaultAgent || ''" :start-issue="prepareLinkedIssue" @busy="linearBusy = $event" @close="linearOpen = false" />
     <FileFinder
       v-if="finderOpen"

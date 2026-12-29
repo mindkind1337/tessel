@@ -484,6 +484,7 @@ export function createGithubService({
     CLICOLOR: '0',
     GIT_TERMINAL_PROMPT: '0'
   })
+  const mine = new Map() // repository -> whether you maintain it (watch)
   let running = 0
   const queue = []
   async function command(
@@ -902,6 +903,40 @@ export function createGithubService({
         items: values.slice(0, LIMIT).map((v) => itemInRepo(normalizeItem(v, kind), repo)),
         truncated: values.length > LIMIT
       }
+    }),
+    // The open issues and pull requests other people opened, for a repository
+    // you maintain (the window's githubWatch.js asks every few minutes).
+    // Never for a remote project: that could connect to its host.
+    // -> { ok, followed: false } | { ok, followed: true, repo, items }
+    watch: safe(async ({ cwd }) => {
+      if (!executable || (remote && typeof cwd === 'string' && remote.isRemote(cwd))) return { ok: true, followed: false }
+      const at = await place(cwd)
+      let repo
+      try {
+        repo = await repository(at)
+      } catch (error) {
+        if (error?.code === 'repository') return { ok: true, followed: false }
+        throw error
+      }
+      cwd = at.cwd
+      if (!mine.has(repo.repoArg)) {
+        const access = json(await command(executable, ['repo', 'view', repo.repoArg, '--json', 'viewerPermission'], cwd))
+        mine.set(repo.repoArg, ['ADMIN', 'MAINTAIN', 'WRITE'].includes(access?.viewerPermission))
+      }
+      if (!mine.get(repo.repoArg)) return { ok: true, followed: false }
+      const me = str(json(await command(executable, ['api', '--hostname', repo.host, 'user'], cwd))?.login, 100).toLowerCase()
+      const items = []
+      for (const kind of ['issues', 'prs']) {
+        const args = [kindInput(kind), 'list', '--state', 'open', '--limit', String(LIMIT), '--json', COMMON_FIELDS + (kind === 'prs' ? PR_FIELDS : '')]
+        const values = json(await command(executable, scoped(args, repo), cwd, { raw: false }))
+        for (const value of array(values)) {
+          const login = str(value?.author?.login, 100)
+          if (value?.author?.is_bot === true || (me && login.toLowerCase() === me)) continue
+          const item = itemInRepo(normalizeItem(value, kind), repo)
+          items.push({ kind, number: item.number, title: item.title, url: item.url, author: login, createdAt: item.createdAt })
+        }
+      }
+      return { ok: true, followed: true, repo: repo.nameWithOwner, items }
     }),
     detail: safe(async ({ cwd, kind, number }) => {
       const type = kindInput(kind)

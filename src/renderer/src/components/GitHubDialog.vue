@@ -21,12 +21,14 @@ const props = defineProps({
   agents: { type: Array, default: () => [] },
   defaultAgent: { type: String, default: '' },
   startIssue: { type: Function, default: null },
-  initialMode: { type: String, default: '' }
+  initialMode: { type: String, default: '' },
+  // { kind, number }: opened on that issue or pull request.
+  initialItem: { type: Object, default: null }
 })
-const emit = defineEmits(['close', 'start', 'busy'])
+const emit = defineEmits(['close', 'start', 'busy', 'viewed'])
 const card = ref(null)
 const connection = ref(null)
-const kind = ref(props.initialMode === 'createPr' ? 'prs' : 'issues')
+const kind = ref(props.initialMode === 'createPr' ? 'prs' : props.initialItem?.kind || 'issues')
 const preset = ref('all')
 const query = ref('')
 const items = ref([])
@@ -51,6 +53,7 @@ const method = ref('squash')
 const agentId = ref(props.defaultAgent || props.agents[0]?.id || '')
 const worktree = ref(true)
 let alive = true
+let openFirst = props.initialItem
 let listRequest = 0
 let detailRequest = 0
 let statusRequest = 0
@@ -136,7 +139,11 @@ async function loadStatus() {
     if (!alive || request !== statusRequest) return
     connection.value = result
     if (!base.value) base.value = result.repo?.defaultBranch || ''
-    if (connected.value && !composer.value) await loadList()
+    if (connected.value && !composer.value) {
+      const first = openFirst
+      openFirst = null
+      await Promise.all([loadList(), first ? loadDetail({ ...first, labels: [], state: '' }) : null])
+    }
   } catch (err) {
     if (alive && request === statusRequest) error.value = errorText(err)
   } finally {
@@ -182,6 +189,7 @@ async function loadDetail(item = selected.value) {
       await api().detail({ cwd: props.cwd, kind: kind.value, number: item.number })
     )
     if (alive && request === detailRequest) selected.value = { ...item, ...result.item }
+    if (result.item?.url) emit('viewed', result.item.url)
   } catch (err) {
     if (alive && request === detailRequest) error.value = errorText(err)
   } finally {

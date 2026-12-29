@@ -98,6 +98,16 @@
         "arrows": "Flèches"
       }
     },
+    "github": {
+      "new": "Nouveau sur GitHub",
+      "markSeen": "Tout marquer comme vu",
+      "count_one": "GitHub : {{count}} nouveau ticket ou PR",
+      "count_other": "GitHub : {{count}} nouveaux tickets et PR",
+      "newMany_one": "{{count}} ticket ou PR attend sur {{repo}}",
+      "newMany_other": "{{count}} tickets et PR attendent sur {{repo}}",
+      "newPr": "{{author}} a ouvert une PR sur {{repo}}",
+      "newIssue": "{{author}} a ouvert un ticket sur {{repo}}"
+    },
     "toolbar": {
       "more": "Plus",
       "moreTitle": "Plus : Live Share, tickets, diffusion, disposition, panneaux",

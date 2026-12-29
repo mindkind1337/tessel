@@ -13,6 +13,7 @@ export function registerIssueServices({ ipcMain, dir, safeStorage, github, linea
       'status',
       'chooseRepo',
       'list',
+      'watch',
       'detail',
       'createIssue',
       'createPr',

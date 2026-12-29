@@ -115,6 +115,11 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   installed app: it asks once which repository to show (`owner/name` or its
   URL), checks it with gh, remembers it for that folder, and a **Change
   repository** link in its header picks another.
+- **New issues and pull requests are said**: when someone else opens one in a repository you
+  maintain, the toolbar's Issues button counts it, its menu lists it (a click opens it) and a
+  notification says so once. Tessel reads your open projects' repositories every 10 minutes
+  with the GitHub CLI (`gh`), not the projects on an SSH host; Settings > Notifications turns
+  it off.
 - **Drag and drop in the file explorer**: drag a file or folder onto another
   folder to move it there (the folder lights up; a closed folder opens when
   held under the pointer). Drop files or folders from Windows onto a folder to

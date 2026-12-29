@@ -29,16 +29,17 @@ function save() {
 
 // { kind: 'done'|'limit'|'alert', title, body, paneId } -> the entry. The same
 // pane and kind within 5 s is one entry (a burst is not several).
-export function addNotification({ kind = 'info', title, body = '', paneId = null } = {}) {
+// url: a GitHub issue or pull request it opens instead of a pane.
+export function addNotification({ kind = 'info', title, body = '', paneId = null, url = null } = {}) {
   if (!title) return null
   const now = Date.now()
-  const same = notifications.find((n) => n.paneId === paneId && n.kind === kind && now - n.at < 5000)
+  const same = notifications.find((n) => n.paneId === paneId && (n.url || null) === url && n.kind === kind && now - n.at < 5000)
   if (same) {
     Object.assign(same, { title, body, at: now, read: false })
     save()
     return same
   }
-  const entry = { id: `n-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, title, body, paneId, at: now, read: false }
+  const entry = { id: `n-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, title, body, paneId, ...(url ? { url } : {}), at: now, read: false }
   notifications.unshift(entry)
   if (notifications.length > MAX) notifications.splice(MAX)
   save()
