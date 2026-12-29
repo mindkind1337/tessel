@@ -12,16 +12,30 @@ Every push that adds, changes or removes something a user can see updates
 - A bug fix with nothing a user would read about needs no README line.
 - Say in your report that the README was updated.
 
+## This repository is public: some code is not for it
+
+These live in private repositories of their own, never here, not even in a branch or a
+commit removed later (the history is public too):
+
+- the website and its demo: `tessel-site`;
+- accounts, installation counts and the admin panel: `tessel-server`;
+- the Rust source of `tessel-host`: only its built programs (`resources/host`) and the app's
+  client for it (`src/main/host`) are here.
+
+No key, token or deploy secret either. `src/main/__tests__/publicRepo.spec.js` checks it.
+
 ## Keep the website current
 
-`tesselcode.com` (`site/public/`) goes online by itself with each push to `main`
-that touches it or the interface, and with each release. Its demo and its version
-follow alone; its text does not:
+`tesselcode.com` and its demo, which is the app's real interface, are built from this
+repository's `main` by `tessel-site` (on the owner's PC: `C:\tessel-site`; its `AGENTS.md`
+has the rules). After a push that touches the interface, or a release, run there:
 
-- A push that makes a sentence of the home page or of `privacy.html` false corrects
-  it, in English and French.
-- The home page describes what its download button gives: a new feature goes on it
-  with the release that contains it, not before.
+```sh
+npm run update
+```
+
+A push that makes a sentence of the home page or of the privacy page false corrects it there,
+in English and French.
 
 ## Leave the release version alone
 

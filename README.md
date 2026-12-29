@@ -303,8 +303,6 @@ working on Tessel itself (see [Build from source](#build-from-source)).
   or delete the account; security changes are confirmed by email. Tessel works the
   same without an account. It keeps your email address, name, password as a hash
   and Google or GitHub ID on Tessel's server, never your mail, calendar or files.
-  The owner's account also sees an Administration button there, which opens
-  Tessel's admin panel (admin.tesselcode.com) in the browser.
 - **Counting installations** (Settings → About & updates): once a day the installed app
   sends Tessel's server a random number, its version and Windows 10 or 11, so its owner
   knows how many copies are in use. No name, account, project, file or address is kept.
@@ -773,12 +771,6 @@ npm run dist     # writes dist/Tessel-Setup-<version>.exe
 The installer is not code-signed, so Windows SmartScreen may warn the first
 time; choose **More info → Run anyway**. `npm run dist:dir` builds an unpacked
 copy in `dist/win-unpacked/` without the installer.
-
-The website is in `site/` and its demo in `web-demo/`, on an address of its own
-(`demo.tesselcode.com`): `npm run build:site` builds the demo into `site/demo/public/`
-and checks it (no local path, user name, token or oversized file). A push to `main` that touches them or the interface puts the site
-online (`.github/workflows/site.yml`), and so does a new release: the home page
-shows the version and date of the latest one (`scripts/stamp-site.mjs`).
 
 Saved workspaces, settings and tasks live in `%APPDATA%\tessel` for the
 installed app and `%APPDATA%\tessel-dev` for the dev build, so one of each can

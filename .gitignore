@@ -4,11 +4,6 @@ node_modules/
 # Build output
 out/
 dist/
-# The site's demo, built from the renderer (npm run build:site)
-site/demo/public/
-site/.wrangler/
-site/demo/.wrangler/
-web-demo/.vite/
 
 # Logs & test artifacts
 *.log

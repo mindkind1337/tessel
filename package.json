@@ -16,8 +16,7 @@
     "test": "vitest run",
     "typecheck:host": "tsc -p tsconfig.host.json",
     "dist": "npm run build && electron-builder --win --x64 --publish never",
-    "dist:dir": "npm run build && electron-builder --win --x64 --dir --publish never",
-    "build:site": "vite build --config web-demo/vite.config.mjs --configLoader native && node scripts/check-demo.mjs"
+    "dist:dir": "npm run build && electron-builder --win --x64 --dir --publish never"
   },
   "dependencies": {
     "@tanstack/vue-virtual": "^3.13.39",

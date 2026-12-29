@@ -2,5 +2,3 @@ out
 dist
 node_modules
 package-lock.json
-site/demo/public
-web-demo/.vite
