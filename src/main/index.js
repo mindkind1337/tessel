@@ -3,6 +3,7 @@ import { createExplorerImport } from './explorerImport'
 import { createDragOut } from './dragOut'
 import { createWheelHook } from './wheelHook'
 import { createPinWatch } from './pinWatch'
+import { createSnapFrame } from './snapFrame'
 import { app, BrowserWindow, Menu, ipcMain, globalShortcut, clipboard, nativeImage, dialog, Notification, shell, powerSaveBlocker, powerMonitor, safeStorage, webContents, session, utilityProcess, desktopCapturer, systemPreferences } from 'electron'
 import { holdClaudeDefaultModel } from './claudeDefaultModel'
 import { join, isAbsolute, dirname, basename, resolve as resolvePath, sep } from 'path'
@@ -6058,11 +6059,11 @@ function glassAsked() {
   }
 }
 let windowGlass = false
+const WINDOW_SIZE = { width: 1280, height: 800 }
 function createWindow() {
   windowGlass = glassAsked()
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...WINDOW_SIZE,
     minWidth: 640,
     minHeight: 400,
     // See-through: nothing painted under the page, whose backgrounds fade.
@@ -6188,6 +6189,11 @@ function createWindow() {
   mainWindow.webContents.session.setPermissionCheckHandler((_wc, _permission, requestingOrigin) => !foreignPage(requestingOrigin))
   browserGuests.attachToWindow(mainWindow)
   mainWindow.maximize()
+  // Windows' snap layouts, which a transparent window is made without.
+  if (windowGlass) {
+    snapFrame.start()
+    snapFrame.follow(mainWindow)
+  }
 
   const win = mainWindow
   // The window's page, at start and when it is reloaded after a crash.
@@ -6408,15 +6414,15 @@ function cliFocusWindow() {
 const PIN_LEVEL = 'screen-saver'
 const PIN_GUARD_MS = 1500
 let pinGuard = null
-const pinWatch = createPinWatch({
-  spawn,
-  windowId: () => {
-    const handle = mainWindow.getNativeWindowHandle()
-    return handle.length >= 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE())
-  },
-  onUnder: () => pinBackOnTop(),
-  log: (level, text) => (level === 'warn' ? log.warn('window', text) : log.info('window', text))
-})
+// Tessel's window for the helpers: Windows' number for it.
+function mainWindowId() {
+  const handle = mainWindow.getNativeWindowHandle()
+  return handle.length >= 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE())
+}
+const windowHelperLog = (level, text) => (level === 'warn' ? log.warn('window', text) : log.info('window', text))
+const pinWatch = createPinWatch({ spawn, windowId: mainWindowId, onUnder: () => pinBackOnTop(), log: windowHelperLog })
+// The see-through window's sizing frame, for Windows' snap layouts (createWindow).
+const snapFrame = createSnapFrame({ spawn, windowId: mainWindowId, size: WINDOW_SIZE, log: windowHelperLog })
 function pinGuardTick() {
   return pinWatch.ready() ? false : pinBackOnTop()
 }

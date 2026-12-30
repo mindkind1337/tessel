@@ -66,6 +66,8 @@ function load({ pinned = false } = {}) {
     createWheelHook: () => wheel,
     // The helper that sees a window over Tessel (pinWatch.js has its own spec).
     createPinWatch: (deps) => ((watch.deps = deps), watch),
+    // The see-through window's snap frame (snapFrame.js has its own spec).
+    createSnapFrame: () => ({ start: vi.fn(), follow: vi.fn() }),
     spawn: vi.fn(),
     log: { warn: vi.fn(), info: vi.fn() },
     mainWindow,
@@ -77,7 +79,8 @@ function load({ pinned = false } = {}) {
     fs: { writeFileSync: (file, text) => (saved[file] = text) },
     glassFile: () => 'window-glass.json',
     glassAsked: () => (saved['window-glass.json'] ? JSON.parse(saved['window-glass.json']).on === true : false),
-    windowGlass: false
+    windowGlass: false,
+    WINDOW_SIZE: { width: 1280, height: 800 }
   }
   vm.createContext(ctx)
   vm.runInContext(slice('function cliFocusWindow() {', 'const cliHandlers = {'), ctx)
