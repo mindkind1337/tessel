@@ -51,6 +51,11 @@ function setup(maximized = null) {
     numberPanes: vi.fn(),
     selectedShell: { value: 'pwsh' },
     largestLeaf: () => ({ id: 'pane-a', dir: 'row' }),
+    // No groups of panes here (paneGroups.spec.js).
+    backgroundGroup: () => '',
+    holdScreen: () => null,
+    roomyLeaf: () => ({ id: 'pane-a', dir: 'row' }),
+    teamLead: () => null,
     // A split: the new pane goes in and is made the active one (showActive).
     splitLeaf: vi.fn(async () => {
       const leaf = { type: 'leaf', id: 'pane-new' }

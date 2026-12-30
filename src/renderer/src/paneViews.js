@@ -56,6 +56,50 @@ export function activeViewKey(views, activeId) {
   return view ? view.key : ''
 }
 
+// --- Groups of panes -----------------------------------------------------------------
+// The project folder's terminals and agents can be split into groups of the
+// user's own (ws.paneGroups: { main: the first group's name, list: [{ id,
+// name }], shown: the id of the one last on screen, '' the first }), one on
+// screen at a time, each a tab above the panes. A pane's group is
+// leaf.paneGroup; none, or one that is gone, is the first group: a pane is
+// never out of reach. Editors and browsers are in every group; a task copy
+// has a grid of its own already, so its panes are in none.
+export const PANE_GROUP_ID = /^g-[\w-]{1,60}$/
+const groupList = (ws) => (ws && ws.paneGroups && Array.isArray(ws.paneGroups.list) ? ws.paneGroups.list : [])
+export const hasPaneGroups = (ws) => groupList(ws).length > 0
+const knownGroup = (ws, id) => (id && groupList(ws).some((g) => g.id === id) ? id : '')
+export const paneGroupOf = (ws, leaf) => knownGroup(ws, leaf && leaf.paneGroup)
+
+function leafOf(node, id) {
+  let found = null
+  if (id) eachLeaf(node, (leaf) => leaf.id === id && (found = leaf))
+  return found
+}
+// The group on screen: the active pane's, else the last one shown.
+export function shownPaneGroup(ws) {
+  if (!hasPaneGroups(ws)) return ''
+  const active = leafOf(ws.tree, ws.activeId)
+  if (active && !isTabLeaf(active) && !viewKey(active, ws.cwd)) return paneGroupOf(ws, active)
+  return knownGroup(ws, ws.paneGroups.shown)
+}
+export const groupGridKey = (id) => (id ? `#${id}` : '')
+// A pane's grid: its copy's (viewKey), or its group's in the project folder
+// (an editor's or a browser's: the group on screen). leaf null: that one too.
+export function gridKey(ws, leaf) {
+  const key = leaf ? viewKey(leaf, ws.cwd) : ''
+  if (key) return key
+  return groupGridKey(leaf && !isTabLeaf(leaf) ? paneGroupOf(ws, leaf) : shownPaneGroup(ws))
+}
+// The groups as a saved layout has them, or null. Names are cut, bad ids left out.
+export function savedPaneGroups(v) {
+  if (!v || typeof v !== 'object' || !Array.isArray(v.list)) return null
+  const name = (n) => (typeof n === 'string' ? n.trim().slice(0, 60) : '')
+  const list = []
+  for (const g of v.list.slice(0, 50)) if (g && typeof g.id === 'string' && PANE_GROUP_ID.test(g.id) && !list.some((x) => x.id === g.id)) list.push({ id: g.id, name: name(g.name) })
+  if (!list.length) return null
+  return { main: name(v.main), list, shown: list.some((g) => g.id === v.shown) ? v.shown : '' }
+}
+
 // The tree with only the panes `keep` accepts: a split left with one child
 // becomes that child, the others keep their share of the room. A split that
 // keeps all its children is itself (its sizes stay live); one that lost some
@@ -127,17 +171,19 @@ export function addTabLeaf(tree, leaf, makeSplit) {
 }
 
 // The terminal or agent a pane opened from a tab goes beside, in the tab's
-// grid (its copy's): the last one made active there (ws.gridId), else the
+// grid (its copy's, or the group's on screen): the last one made active there
+// (ws.gridIds by grid, else ws.gridId), else the
 // first one. null when that grid has none.
 export function gridLeafFor(ws, from) {
   if (!ws || !ws.tree) return null
-  const key = viewKey(from, ws.cwd)
+  const key = gridKey(ws, from)
+  const lastId = (ws.gridIds && ws.gridIds[key]) || ws.gridId
   let first = null
   let last = null
   eachLeaf(ws.tree, (leaf) => {
-    if (isTabLeaf(leaf) || viewKey(leaf, ws.cwd) !== key) return
+    if (isTabLeaf(leaf) || gridKey(ws, leaf) !== key) return
     if (!first) first = leaf
-    if (leaf.id === ws.gridId) last = leaf
+    if (leaf.id === lastId) last = leaf
   })
   return last || first
 }
@@ -145,22 +191,37 @@ export function gridLeafFor(ws, from) {
 // What the workspace shows: a layer per view ({ key, tree, grid, tabs, shown,
 // active }), the active pane's view on screen. tree: the view's panes (one
 // view: the tree as it is); grid: its terminals and agents (the Terminal
-// tab; null when it has none); tabs: its editor and browser panes, in tree
+// tab; null when it has none); others: the grids of its groups not on screen
+// ([{ key, node }], kept mounted); tabs: its editor and browser panes, in tree
 // order; shown: the tab on screen (shownTab).
 export function workspaceViews(ws) {
   if (!ws || !ws.tree) return []
   const views = treeViews(ws.tree, ws.cwd)
+  const groups = hasPaneGroups(ws)
+  // The groups stay in reach when only task copies have panes left.
+  if (groups && views[0].key) views.unshift({ key: '', ids: new Set() })
+  const shownGroup = shownPaneGroup(ws)
   const active = activeViewKey(views, ws.activeId)
   return views.map((v) => {
     const tabs = []
     eachLeaf(ws.tree, (leaf) => v.ids.has(leaf.id) && isTabLeaf(leaf) && tabs.push(leaf))
     // One pass over the tree: a divider moved in the grid writes back to the
     // tree's own split (writeViewSizes).
-    const grid = pruneTree(ws.tree, (leaf) => v.ids.has(leaf.id) && !isTabLeaf(leaf))
+    const grouped = groups && !v.key
+    const inGroup = (id) => (leaf) => v.ids.has(leaf.id) && !isTabLeaf(leaf) && (!grouped || paneGroupOf(ws, leaf) === id)
+    const grid = pruneTree(ws.tree, inGroup(shownGroup))
+    const others = []
+    if (grouped)
+      for (const id of ['', ...groupList(ws).map((g) => g.id)]) {
+        const node = id === shownGroup ? null : pruneTree(ws.tree, inGroup(id))
+        if (node) others.push({ key: groupGridKey(id), node })
+      }
     return {
       key: v.key || ':main',
-      tree: views.length === 1 ? ws.tree : pruneTree(ws.tree, (leaf) => v.ids.has(leaf.id)),
+      // Never another group's panes (Live Share sends what is on screen).
+      tree: views.length === 1 && !grouped ? ws.tree : pruneTree(ws.tree, (leaf) => (isTabLeaf(leaf) ? v.ids.has(leaf.id) : inGroup(shownGroup)(leaf))),
       grid,
+      others,
       tabs,
       shown: shownTab(ws, { ids: v.ids, grid, tabs }),
       active: v.key === active

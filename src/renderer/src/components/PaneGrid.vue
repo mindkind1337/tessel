@@ -17,7 +17,11 @@ import { gridLayout, cssLength, pxLength, shareOf } from '../paneGrid'
 import SplitNode from './SplitNode.vue'
 
 const props = defineProps({
-  node: { type: Object, required: true }
+  node: { type: Object, default: null },
+  // The grids of the project's other groups of panes ([{ key, node }],
+  // paneViews.js), out of sight: in the same flat list, so a pane never
+  // mounts again when its group is shown or when it changes group.
+  others: { type: Array, default: () => [] }
 })
 
 const rootEl = ref(null)
@@ -33,12 +37,13 @@ const styleOf = (r) => ({ left: cssLength(r.x), top: cssLength(r.y), width: cssL
 let order = []
 const layout = computed(() => gridLayout(props.node))
 const tiles = computed(() => {
-  const byId = new Map(layout.value.tiles.map((tile) => [tile.leaf.id, tile]))
+  const hidden = props.others.flatMap((g) => gridLayout(g.node).tiles.map((tile) => ({ ...tile, hidden: true })))
+  const byId = new Map([...layout.value.tiles, ...hidden].map((tile) => [tile.leaf.id, tile]))
   order = order.filter((id) => byId.has(id))
   for (const id of byId.keys()) if (!order.includes(id)) order.push(id)
   return order.map((id) => {
     const tile = byId.get(id)
-    return { id, leaf: tile.leaf, style: styleOf(tile.rect) }
+    return { id, leaf: tile.leaf, hidden: !!tile.hidden, style: styleOf(tile.rect) }
   })
 })
 const dividers = computed(() => layout.value.dividers.map((d) => ({ ...d, style: styleOf(d.rect) })))
@@ -142,7 +147,7 @@ function startDrag(e, d) {
 
 <template>
   <div ref="rootEl" class="pane-grid">
-    <div v-for="tile in tiles" :key="tile.id" class="pane-tile" :style="tile.style">
+    <div v-for="tile in tiles" :key="tile.id" class="pane-tile" :class="{ 'ws-layer': tile.hidden, hidden: tile.hidden }" :aria-hidden="tile.hidden || undefined" :style="tile.style">
       <SplitNode :node="tile.leaf" />
     </div>
     <div

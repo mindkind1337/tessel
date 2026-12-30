@@ -45,6 +45,7 @@ export const safeDeviceName = (name) =>
     .replace(/\s+/g, ' ')
     .trim()
 const PANE_ID = /^pane-[\w-]{1,100}$/
+const PANE_GROUP_ID = /^g-[\w-]{1,60}$/
 const WS_ID = /^ws-[\w-]{1,100}$/
 const AGENT_ID = /^[\w.-]{1,60}$/
 const SHELL_ID = /^[\w.:() -]{1,80}$/
@@ -233,6 +234,7 @@ function rebuildLeaf(src, c, count) {
   set(out, 'num', c.int(src.num, 1, 1_000_000))
   set(out, 'paneName', c.text(src.paneName, 80))
   set(out, 'viewPath', c.text(src.viewPath, 1000))
+  set(out, 'paneGroup', c.text(src.paneGroup, 62, PANE_GROUP_ID))
   if (kind === 'browser') {
     // A pane stays where it is, on a blank page: what a page is called and where it is never travel.
     return out
@@ -354,6 +356,18 @@ function rebuildProject(src, c, count) {
     }
   }
   if (src.manualSizes === true) out.manualSizes = true
+  // The project's groups of panes (the window's paneViews.js).
+  if (src.paneGroups !== undefined && src.paneGroups !== null) {
+    if (!isObject(src.paneGroups) || !Array.isArray(src.paneGroups.list)) c.bad()
+    else {
+      const list = []
+      for (const g of src.paneGroups.list.slice(0, 50)) {
+        const id = isObject(g) ? c.text(g.id, 62, PANE_GROUP_ID) : c.bad()
+        if (id) list.push({ id, name: c.text(g.name, 60) || '' })
+      }
+      if (list.length) out.paneGroups = { main: c.text(src.paneGroups.main, 60) || '', list, shown: c.text(src.paneGroups.shown, 62, PANE_GROUP_ID) || '' }
+    }
+  }
   out.tree = rebuildNode(src.tree, c, count, 0)
   return out
 }
@@ -646,7 +660,7 @@ const PANE_SYNCED = {
   browser: [],
   editor: ['files', 'activePath']
 }
-const PANE_COMMON = ['type', 'id', 'kind', 'num', 'paneName', 'viewPath']
+const PANE_COMMON = ['type', 'id', 'kind', 'num', 'paneName', 'viewPath', 'paneGroup']
 // A drive's folders do not care for case; a POSIX system's do.
 const folderKey = (p) => {
   const key = String(p).replace(/\\/g, '/').replace(/\/+$/, '')

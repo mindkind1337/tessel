@@ -540,6 +540,7 @@ export function createOrchestrator(deps) {
         ws,
         agent,
         worktree,
+        near: coord,
         launchOptions: { model: r.model, effort: r.effort, initialPrompt: WORKER_START_PROMPT }
       })
       if (!leaf) return fail(team, r, 'its pane could not be opened') // i18n-ignore

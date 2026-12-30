@@ -23,8 +23,8 @@ import { listsChildren } from './agentChildrenFeed'
 import { createProjectWorktrees } from './projectWorktrees'
 import { prAgentTargets } from './prAgentTargets'
 import { withWorktreePath } from './prAgentPrompts'
-import { workspaceViews, viewKey, leafViewPath, isTabLeaf, addTabLeaf, gridLeafFor, pruneTree } from './paneViews'
-import { isNearGrid, tileTree, savedGridModes, gridModeFields } from './paneGrid'
+import { workspaceViews, viewKey, gridKey, groupGridKey, hasPaneGroups, paneGroupOf, shownPaneGroup, savedPaneGroups, PANE_GROUP_ID, leafViewPath, isTabLeaf, addTabLeaf, gridLeafFor, pruneTree } from './paneViews'
+import { isNearGrid, tileTree, withoutLeaves, savedGridModes, gridModeFields } from './paneGrid'
 import { createPortScanner, browserUrlForPort, addressForPort } from './portScanner'
 import { allowedBrowserUrl, BLANK_URL, displayUrl } from '../../shared/browserUrl'
 import { channelHead, leadHead, reviewRequest, teammateHead } from '../../shared/tesselDelivery'
@@ -586,6 +586,8 @@ function sameView(leaf, other, ws) {
   return !other || viewKey(leaf, ws.cwd) === viewKey(other, ws.cwd)
 }
 function keepView(leaf, from, ws) {
+  // And in its group (paneViews.js; an editor or a browser is in all of them).
+  if (from && !isTabLeaf(leaf) && !isTabLeaf(from)) leaf.paneGroup = paneGroupOf(ws, from) || undefined
   if (from && viewKey(from, ws.cwd)) leaf.viewPath = leafViewPath(from)
 }
 // A page in the system browser (http and https only, checked again by main).
@@ -806,6 +808,7 @@ function openChatAgent({ ws = currentWs.value, agent = 'claude', accountId } = {
   // Opened from an editor or a browser tab: in its grid, beside the terminal
   // or agent last used there (alone when it has none), on the Terminal tab.
   const anchor = isTabLeaf(active) ? gridLeafFor(ws, active) : active
+  leaf.paneGroup = shownPaneGroup(ws) || undefined
   if (anchor) ws.tree = replaceNode(ws.tree, anchor.id, split)
   else ws.tree = ws.tree ? split(ws.tree) : leaf
   if (maximizedId.value && maximizedId.value !== leaf.id) maximizedId.value = null
@@ -964,12 +967,17 @@ async function openWorkerChat({ ws, agent, worktree, model, effort, coordinator 
   leaf.effort = effort || null
   if (worktree) leaf.worktree = worktree
   if (coordinatorPermissions(coordinator) !== 'yolo') leaf.maxPermissions = 'manual'
-  const target = ws.tree ? largestLeaf(ws.tree) : null
+  // In its coordinator's group (paneViews.js).
+  const group = backgroundGroup(ws, coordinator)
+  leaf.paneGroup = group || undefined
+  const back = holdScreen(ws)
+  const target = roomyLeaf(ws, group)
   const split = (orig) => reactive({ type: 'split', id: newId('split'), dir: (target && target.dir) || 'row', sizes: [50, 50], children: [orig, leaf] })
   if (target && target.id) ws.tree = replaceNode(ws.tree, target.id, split)
   else ws.tree = ws.tree ? split(ws.tree) : leaf
-  if (!ws.activeId) showActive(ws, leaf.id)
+  if (!keep && !back) showActive(ws, leaf.id)
   else if (keep && findLeaf(keep)) ws.activeId = keep
+  else if (back) back()
   numberPanes()
   refitSoon()
   const res = await chatOpen(leaf, { askTrust: false })
@@ -1322,6 +1330,11 @@ function shownTabOf(ws) {
 // editor's current file.
 function showViewTab(ws, id, path = null) {
   if (!ws || !ws.tree) return
+  // A group of panes (ViewTabs.vue: 'group:<id>'; the first one is 'terminal').
+  if (hasPaneGroups(ws) && (id === 'terminal' || String(id).startsWith('group:'))) {
+    const active = ws.activeId ? findLeafIn(ws.tree, ws.activeId) : null
+    if (!active || !viewKey(active, ws.cwd)) return showPaneGroup(ws, id === 'terminal' ? '' : id.slice(6))
+  }
   const before = shownTabOf(ws)
   if (path && id !== 'terminal') {
     const leaf = findLeafIn(ws.tree, id)
@@ -1350,7 +1363,7 @@ function showViewTab(ws, id, path = null) {
 function gridReturnLeaf(ws, from, tree = ws.tree) {
   const grid = gridLeafFor({ ...ws, tree }, from)
   const max = grid && maximizedId.value && ws.id === currentWsId.value ? findLeafIn(tree, maximizedId.value) : null
-  return max && !isTabLeaf(max) && viewKey(max, ws.cwd) === viewKey(grid, ws.cwd) ? max : grid
+  return max && !isTabLeaf(max) && gridKey(ws, max) === gridKey(ws, grid) ? max : grid
 }
 // A tab's × (or a middle-click): a file of an editor closes in it (asked
 // first when it has unsaved changes; its last file closes the editor), an
@@ -1385,7 +1398,7 @@ const paneTabStrips = computed(() => {
   const out = {}
   for (const ws of workspaces.value)
     for (const view of paneViews.value[ws.id] || [])
-      for (const leaf of view.tabs) out[leaf.id] = { leaves: view.tabs, shown: view.shown }
+      for (const leaf of view.tabs) out[leaf.id] = { leaves: view.tabs, shown: view.shown, groups: groupStrip(ws, view) }
   return out
 })
 // The line of tabs is always there, Terminal first (an editor or a browser
@@ -1399,8 +1412,198 @@ watch(
   () => {
     for (const w of workspaces.value) {
       const leaf = w.activeId && w.tree ? findLeafIn(w.tree, w.activeId) : null
-      if (leaf && !isTabLeaf(leaf)) w.gridId = leaf.id
+      if (!leaf || isTabLeaf(leaf)) continue
+      w.gridId = leaf.id
+      if (!hasPaneGroups(w)) continue
+      w.gridIds = { ...w.gridIds, [gridKey(w, leaf)]: leaf.id }
+      if (!viewKey(leaf, w.cwd)) w.paneGroups.shown = paneGroupOf(w, leaf)
     }
+  }
+)
+
+// --- Groups of panes (paneViews.js) ---------------------------------------------------
+// The terminals and agents of the project folder in groups of the user's own,
+// one on screen at a time. Changing group only changes what is drawn: every
+// pane stays in the tree, mounted and running (PaneGrid.vue).
+// The group whose name is being typed in its tab: { wsId, id } or null.
+const paneGroupEdit = ref(null)
+const MAX_PANE_GROUPS = 20
+const canGroupPanes = (ws) => !!ws && !liveShare.isGuestWs(ws)
+// A project's groups, the first one first: [{ id, name }]. None made: [].
+function paneGroupList(ws) {
+  if (!hasPaneGroups(ws)) return []
+  return [{ id: '', name: ws.paneGroups.main }, ...ws.paneGroups.list].map((g, i) => ({ id: g.id, name: g.name || t('app.paneGroups.defaultName', 'Group {{n}}', { n: i + 1 }) }))
+}
+// What the line of tabs shows of them (ViewTabs.vue): null where there can be
+// none (a task copy's view, a Live Share host's project).
+function groupStrip(ws, view) {
+  if (!canGroupPanes(ws) || view.key !== ':main') return null
+  const list = paneGroupList(ws)
+  const shown = shownPaneGroup(ws)
+  const panes = {}
+  if (list.length)
+    forEachLeaf(ws.tree, (leaf) => {
+      if (isTabLeaf(leaf) || viewKey(leaf, ws.cwd)) return
+      const g = (panes[paneGroupOf(ws, leaf)] ||= { count: 0, waiting: 0, working: 0 })
+      const state = leaf.kind === 'chat' ? chatPaneState(leaf) : isAgentLeaf(leaf) ? paneState(leaf) : ''
+      g.count++
+      if (state === 'waiting' || state === 'approval') g.waiting++
+      else if (state === 'working') g.working++
+    })
+  return { wsId: ws.id, shown, full: list.length >= MAX_PANE_GROUPS, list: list.map((g) => ({ ...g, count: 0, waiting: 0, working: 0, ...panes[g.id] })) }
+}
+// Show a group: the pane last used there, or its launcher when it is empty.
+function showPaneGroup(ws, id) {
+  const before = `${shownTabOf(ws)}|${gridKey(ws, null)}`
+  const active = ws.activeId ? findLeafIn(ws.tree, ws.activeId) : null
+  const here = active && !isTabLeaf(active) && !viewKey(active, ws.cwd) && paneGroupOf(ws, active) === id
+  if (!here) {
+    ws.activeId = null
+    ws.paneGroups.shown = id
+    const target = gridLeafFor(ws, null)
+    if (target) {
+      // Full screen stays, on the pane you go to (as focusPane does).
+      if (maximizedId.value && ws.id === currentWsId.value) maximizedId.value = target.id
+      ws.activeId = target.id
+    } else if (ws.id === currentWsId.value) maximizedId.value = null
+  }
+  ws.view = 'terminal'
+  scheduleSave()
+  if (ws.id !== currentWsId.value || before === `${shownTabOf(ws)}|${gridKey(ws, null)}`) return
+  refitSoon()
+  nextTick(focusActiveInput)
+}
+// A new group, empty (its launcher shows) or with a pane moved into it; its
+// name is typed in its tab.
+function newPaneGroup(ws = currentWs.value, paneId = null) {
+  if (!canGroupPanes(ws) || !ws.tree || paneGroupList(ws).length >= MAX_PANE_GROUPS) return
+  if (!hasPaneGroups(ws)) ws.paneGroups = { main: '', list: [], shown: '' }
+  const id = newId('g')
+  ws.paneGroups.list.push({ id, name: '' })
+  if (paneId) movePaneToGroup(paneId, id)
+  else {
+    // From a task copy's view: the project folder's comes up.
+    ws.activeId = null
+    showPaneGroup(ws, id)
+  }
+  paneGroupEdit.value = { wsId: ws.id, id }
+  scheduleSave()
+}
+function renamePaneGroup(ws, id, name) {
+  paneGroupEdit.value = null
+  if (!ws || !hasPaneGroups(ws) || name === null) return
+  const clean = String(name).trim().slice(0, 60)
+  if (id) {
+    const g = ws.paneGroups.list.find((x) => x.id === id)
+    if (g && clean) g.name = clean
+  } else if (clean) ws.paneGroups.main = clean
+  scheduleSave()
+}
+// A pane goes to another group of its project. It keeps its place in the
+// tree and keeps running; both grids tile again unless arranged by hand. You
+// stay in the group you are in, unless it was its last pane.
+function movePaneToGroup(paneId, id) {
+  const ws = wsOfLeaf(paneId)
+  const leaf = ws && findLeafIn(ws.tree, paneId)
+  if (!leaf || !canGroupPanes(ws) || isTabLeaf(leaf) || viewKey(leaf, ws.cwd) || paneGroupOf(ws, leaf) === id) return
+  const from = gridKey(ws, leaf)
+  const to = groupGridKey(id)
+  const tiles = (key) => {
+    const grid = pruneTree(ws.tree, inGridOf(ws, key))
+    return canAutoTile(ws) && (!grid || grid.type === 'leaf' || autoTileActive(ws, key))
+  }
+  const retile = [from, to].filter(tiles)
+  const wasActive = ws.activeId === paneId
+  if (wasActive) ws.paneGroups.shown = paneGroupOf(ws, leaf)
+  if (maximizedId.value === paneId) maximizedId.value = null
+  leaf.paneGroup = id || undefined
+  if (wasActive) {
+    ws.activeId = null
+    const next = gridLeafFor(ws, null)
+    ws.activeId = next ? next.id : paneId
+  }
+  if (retile.includes(from)) tileWorkspace(ws, from)
+  // Last in its new grid, as a new pane is.
+  if (retile.includes(to)) {
+    ws.tree = tileTree(withoutLeaves(ws.tree, new Set([paneId])), { inView: inGridOf(ws, to), extra: leaf, room: gridRoomSize(ws), makeSplit })
+    setGridMode(ws, to, 'tiled')
+  }
+  refitSoon()
+  scheduleSave()
+}
+// A group taken away: its panes go to the first one, nothing is closed.
+function removePaneGroup(ws, id) {
+  if (!ws || !hasPaneGroups(ws) || !ws.paneGroups.list.some((g) => g.id === id)) return
+  const wasShown = shownPaneGroup(ws) === id
+  const retile = canAutoTile(ws) && autoTileActive(ws, '')
+  forEachLeaf(ws.tree, (leaf) => {
+    if (leaf.paneGroup === id) leaf.paneGroup = undefined
+  })
+  if (wasShown) ws.paneGroups.shown = ''
+  ws.paneGroups.list = ws.paneGroups.list.filter((g) => g.id !== id)
+  if (ws.gridModes) delete ws.gridModes[groupGridKey(id)]
+  if (!ws.activeId) {
+    const next = gridLeafFor(ws, null)
+    if (next) ws.activeId = next.id
+  }
+  if (retile) tileWorkspace(ws, '')
+  // The last one gone: the project is as it was before there were any.
+  if (!ws.paneGroups.list.length) ws.paneGroups = null
+  refitSoon()
+  scheduleSave()
+}
+// A pane's group for a menu, a list or another agent: its name, '' for none.
+function paneGroupName(ws, leaf) {
+  if (!hasPaneGroups(ws) || !leaf || isTabLeaf(leaf) || viewKey(leaf, ws.cwd)) return ''
+  const id = paneGroupOf(ws, leaf)
+  return paneGroupList(ws).find((g) => g.id === id)?.name || ''
+}
+// Where a pane can go (its menu): null when it has no group to be in.
+function paneGroupTargets(paneId) {
+  const ws = wsOfLeaf(paneId)
+  const leaf = ws && findLeafIn(ws.tree, paneId)
+  if (!leaf || !canGroupPanes(ws) || isTabLeaf(leaf) || viewKey(leaf, ws.cwd)) return null
+  const list = paneGroupList(ws)
+  return { list: list.filter((g) => g.id !== paneGroupOf(ws, leaf)), full: list.length >= MAX_PANE_GROUPS }
+}
+// The group a pane opened in the background goes to: the one of the agent
+// that asked for it, else the one on screen.
+function backgroundGroup(ws, near) {
+  const leaf = near && near.id ? findLeafIn(ws.tree, near.id) : null
+  return leaf && !isTabLeaf(leaf) && !viewKey(leaf, ws.cwd) ? paneGroupOf(ws, leaf) : shownPaneGroup(ws)
+}
+// The pane with the most room in a group (in the whole project when that
+// group is empty). -> largestLeaf's, or null.
+function roomyLeaf(ws, group) {
+  if (!ws.tree) return null
+  return largestLeaf((hasPaneGroups(ws) && pruneTree(ws.tree, inGridOf(ws, groupGridKey(group)))) || ws.tree)
+}
+// An empty group is on screen (no active pane): puts it back after a pane was
+// opened in the background. null when that is not what shows.
+function holdScreen(ws) {
+  if (!ws.tree || ws.activeId || !hasPaneGroups(ws)) return null
+  const group = shownPaneGroup(ws)
+  return () => {
+    if (shownPaneGroup(ws) === group) return
+    ws.activeId = null
+    ws.paneGroups.shown = group
+  }
+}
+// A pane opened with no active pane to go beside: the project's first one, or
+// the first of an empty group. Never in place of the panes already there.
+function addFirstPane(ws, leaf) {
+  leaf.paneGroup = shownPaneGroup(ws) || undefined
+  ws.tree = ws.tree ? makeSplit('row', [ws.tree, leaf], [50, 50]) : leaf
+  showActive(ws, leaf.id)
+}
+// A pane in full screen in a group that is no longer shown would hide the
+// one that is.
+watch(
+  () => (hasPaneGroups(currentWs.value) ? `${currentWsId.value}|${gridKey(currentWs.value, null)}|${maximizedId.value || ''}` : ''),
+  (key) => {
+    const ws = currentWs.value
+    const max = key && maximizedId.value ? findLeafIn(ws.tree, maximizedId.value) : null
+    if (max && !isTabLeaf(max) && !viewKey(max, ws.cwd) && paneGroupOf(ws, max) !== shownPaneGroup(ws)) maximizedId.value = null
   }
 )
 
@@ -2121,7 +2324,13 @@ async function createLeaf(shellId, agent = null, cwd = null, worktree = null, op
 
 function replaceNode(node, targetId, make) {
   if (!node) return null
-  if (node.type === 'leaf') return node.id === targetId ? make(node) : node
+  if (node.type === 'leaf') {
+    if (node.id !== targetId) return node
+    // A pane restarted, reconnected or turned into a chat stays in its group.
+    const next = make(node)
+    if (next && next.type === 'leaf' && next !== node && node.paneGroup) next.paneGroup = node.paneGroup
+    return next
+  }
   return {
     ...node,
     children: node.children.map((c) => replaceNode(c, targetId, make))
@@ -2238,6 +2447,7 @@ function serializeNode(node) {
       worker: node.worker ? true : undefined,
       maxPermissions: node.maxPermissions === 'manual' ? 'manual' : undefined,
       worktree: node.worktree || undefined,
+      paneGroup: node.paneGroup || undefined,
       // Came with a layout from elsewhere: not started until the person writes to it.
       held: node.held === true ? true : undefined
     }
@@ -2290,6 +2500,7 @@ function serializeNode(node) {
       startDir: node.startDir || null,
       num: node.num || null,
       paneName: node.paneName || undefined,
+      paneGroup: node.paneGroup || undefined,
       team: node.team || null,
       teamTools: !!node.teamTools,
       toolsVersion: node.toolsVersion || null,
@@ -2338,6 +2549,12 @@ function validViewPath(v) {
 }
 // attaching: the re-attaches asked ahead at startup (restoreAttach.js), or null.
 async function deserializeNode(snap, cwd = null, attaching = null, startAsleep = false) {
+  const node = await restoreNode(snap, cwd, attaching, startAsleep)
+  // Its group of panes (paneViews.js), whatever kind of pane it is.
+  if (node && node.type === 'leaf' && typeof snap.paneGroup === 'string' && PANE_GROUP_ID.test(snap.paneGroup)) node.paneGroup = snap.paneGroup
+  return node
+}
+async function restoreNode(snap, cwd, attaching, startAsleep) {
   if (!snap) return null
   // An editor pane comes back with its tabs, without any terminal (a file
   // gone since shows its error in its tab).
@@ -2699,6 +2916,8 @@ function saveLayoutNow() {
       ...(w.fromCopy === true ? { fromCopy: true } : {}),
       // Auto-tile: the grids arranged by hand (paneGrid.js).
       ...gridModeFields(w),
+      // Its groups of panes (paneViews.js).
+      ...(hasPaneGroups(w) ? { paneGroups: savedPaneGroups(w.paneGroups) } : {}),
       tree: serializeNode(w.tree)
     }))
   }
@@ -2745,12 +2964,12 @@ function canAutoTile(ws) {
   return !!ws && !!settings.tileNewPanes && !liveShare.isGuestWs(ws)
 }
 // The terminals and agents of one grid of the project: its copy's (key:
-// paneViews.js viewKey), editor and browser tabs aside.
-const inGridOf = (ws, key) => (leaf) => !isTabLeaf(leaf) && viewKey(leaf, ws.cwd) === key
+// or group's: paneViews.js gridKey), editor and browser tabs aside.
+const inGridOf = (ws, key) => (leaf) => !isTabLeaf(leaf) && gridKey(ws, leaf) === key
 // The grid on screen (the active pane's copy).
 function shownGridKey(ws) {
   const leaf = ws && ws.activeId ? findLeafIn(ws.tree, ws.activeId) : null
-  return leaf ? viewKey(leaf, ws.cwd) : ''
+  return ws ? gridKey(ws, leaf) : ''
 }
 // Is this grid the tiled kind (false: arranged by hand)?
 function autoTileActive(ws, key = shownGridKey(ws)) {
@@ -2775,14 +2994,14 @@ function tileWorkspace(ws, key = shownGridKey(ws), extra = null) {
 function arrangePanes(ws = currentWs.value, fromId = null) {
   if (!canArrangePanes(ws, fromId)) return
   const from = fromId ? findLeafIn(ws.tree, fromId) : null
-  if (tileWorkspace(ws, from ? viewKey(from, ws.cwd) : shownGridKey(ws))) scheduleSave()
+  if (tileWorkspace(ws, from ? gridKey(ws, from) : shownGridKey(ws))) scheduleSave()
 }
 // Two panes or more in that grid, in a project of yours.
 function canArrangePanes(ws, fromId = null) {
   if (!ws || !ws.tree || liveShare.isGuestWs(ws)) return false
   const from = fromId ? findLeafIn(ws.tree, fromId) : null
   if (from && isTabLeaf(from)) return false
-  const key = from ? viewKey(from, ws.cwd) : shownGridKey(ws)
+  const key = from ? gridKey(ws, from) : shownGridKey(ws)
   let count = 0
   forEachLeaf(ws.tree, (leaf) => inGridOf(ws, key)(leaf) && count++)
   return count > 1
@@ -2822,8 +3041,12 @@ async function splitLeaf(
     const from = findLeafIn(ws.tree, leafId)
     if (from && viewKey(from, ws.cwd)) worktree = from.worktree ? { path: from.worktree.path, branch: from.worktree.branch } : { path: leafViewPath(from), branch: '' }
   }
+  // In the group of the pane it is split from (opts.group: in that one).
+  const beside = !besideAll && ws ? findLeafIn(ws.tree, leafId) : null
+  const group = !ws ? '' : typeof opts.group === 'string' ? opts.group : beside && !viewKey(beside, ws.cwd) ? paneGroupOf(ws, beside) : shownPaneGroup(ws)
   const leaf = await createLeaf(shellId, agent, opts.cwd || (ws && ws.cwd), worktree, wsLeafOpts(ws, opts))
   if (!leaf) return
+  if (group) leaf.paneGroup = group
   if (!ws || !workspaces.value.includes(ws)) {
     // The workspace is gone meanwhile: do not leave its terminal running.
     window.shellApi.killPty(leaf.id)
@@ -2835,9 +3058,9 @@ async function splitLeaf(
   // its longer side. A split asked for in a direction (opts.exact: the
   // pane's menu, the split shortcuts, a side picked in the + menu) is made
   // as asked, and the layout is then the user's own.
-  if (opts.exact) setGridMode(ws, viewKey(leaf, ws.cwd), 'manual')
+  if (opts.exact) setGridMode(ws, gridKey(ws, leaf), 'manual')
   else if (canAutoTile(ws)) {
-    const key = viewKey(leaf, ws.cwd)
+    const key = gridKey(ws, leaf)
     const grid = pruneTree(ws.tree, inGridOf(ws, key))
     // One pane (or none) is a grid whatever was done before.
     if (!grid || grid.type === 'leaf' || autoTileActive(ws, key)) {
@@ -2988,7 +3211,7 @@ function closeLeaf(leafId, opts = {}) {
   if (!ws) return
   if (maximizedId.value === leafId) maximizedId.value = null
   // An auto-tiled grid stays a grid without the pane (no hole, no strips).
-  const closingGrid = closing && !isTabLeaf(closing) && canAutoTile(ws) ? viewKey(closing, ws.cwd) : null
+  const closingGrid = closing && !isTabLeaf(closing) && canAutoTile(ws) ? gridKey(ws, closing) : null
   const retile = closingGrid !== null && autoTileActive(ws, closingGrid)
   const next = removeLeaf(ws.tree, leafId)
   if (next) {
@@ -3002,11 +3225,14 @@ function closeLeaf(leafId, opts = {}) {
       // Its copy's grid has no terminal: a tab left in that copy keeps the
       // view there (its launcher shows under the tabs).
       let sameCopy = null
-      if (!grid)
+      // The last pane of its group: the group stays on screen, empty.
+      const emptied = !grid && hasPaneGroups(ws) && !viewKey(closing, ws.cwd)
+      if (emptied && !isTabLeaf(closing)) ws.paneGroups.shown = paneGroupOf(ws, closing)
+      if (!grid && !emptied)
         forEachLeaf(next, (leaf) => {
           if (!sameCopy && viewKey(leaf, ws.cwd) === viewKey(closing, ws.cwd)) sameCopy = leaf
         })
-      ws.activeId = grid ? grid.id : sameCopy ? sameCopy.id : firstLeafId(next)
+      ws.activeId = grid ? grid.id : emptied ? null : sameCopy ? sameCopy.id : firstLeafId(next)
       ws.view = 'terminal'
     } else if (ws.view === leafId) ws.view = 'terminal'
   } else {
@@ -3042,14 +3268,22 @@ async function buildGrid(cols, rows, ws = currentWs.value) {
   const kept = []
   // The editor and browser panes stay tabs of their own (paneViews.js).
   const tabs = []
-  forEachLeaf(ws.tree, (leaf) => (isTabLeaf(leaf) ? tabs : kept).push(leaf))
+  // The panes of the groups not on screen keep their layout (paneViews.js).
+  const group = shownPaneGroup(ws)
+  const elsewhere = (leaf) => hasPaneGroups(ws) && !isTabLeaf(leaf) && !viewKey(leaf, ws.cwd) && paneGroupOf(ws, leaf) !== group
+  const rest = hasPaneGroups(ws) ? pruneTree(ws.tree, elsewhere) : null
+  forEachLeaf(ws.tree, (leaf) => {
+    if (!elsewhere(leaf)) (isTabLeaf(leaf) ? tabs : kept).push(leaf)
+  })
   rows = Math.max(rows, Math.ceil(kept.length / cols))
 
   const rowNodes = []
   for (let r = 0; r < rows; r++) {
     const leaves = []
     for (let c = 0; c < cols; c++) {
-      const leaf = kept.length ? kept.shift() : await createLeaf(selectedShell.value, null, ws.cwd, null, wsLeafOpts(ws))
+      const old = kept.shift()
+      const leaf = old || (await createLeaf(selectedShell.value, null, ws.cwd, null, wsLeafOpts(ws)))
+      if (leaf && !old && group) leaf.paneGroup = group
       if (leaf) leaves.push(leaf)
     }
     if (!leaves.length) continue
@@ -3077,14 +3311,15 @@ async function buildGrid(cols, rows, ws = currentWs.value) {
         })
 
   const active = ws.activeId
-  ws.tree = tabs.reduce((tree, tab) => addTabLeaf(tree, tab, makeSplit), root)
+  ws.tree = tabs.reduce((tree, tab) => addTabLeaf(tree, tab, makeSplit), rest ? makeSplit('row', [rest, root], [50, 50]) : root)
   // The pane you were in stays the active one; the grid comes up (an editor
   // or a browser was on screen: its first pane).
   if (!active || !findLeafIn(root, active)) ws.activeId = firstLeafId(root)
   ws.view = 'terminal'
   // An even grid is a grid: new panes tile again (each grid of the project
   // is judged by its shape again).
-  ws.gridModes = {}
+  if (rest) setGridMode(ws, groupGridKey(group), 'tiled')
+  else ws.gridModes = {}
   maximizedId.value = null
   window.dispatchEvent(new Event('terminal-layout-change'))
 }
@@ -4230,6 +4465,14 @@ provide('panelCtx', {
   closeLeaf,
   // The pane's menu: tile the panes of its grid.
   arrangePanes: (id) => arrangePanes(wsOfLeaf(id), id),
+  // Groups of panes: the pane menu's, and what their tabs do (ViewTabs.vue).
+  paneGroupTargets,
+  movePaneToGroup: (paneId, id) => (id === null ? newPaneGroup(wsOfLeaf(paneId), paneId) : movePaneToGroup(paneId, id)),
+  paneGroupEdit,
+  editPaneGroup: (wsId, id) => (paneGroupEdit.value = { wsId, id }),
+  newPaneGroup: (wsId) => newPaneGroup(wsById(wsId)),
+  renamePaneGroup: (wsId, id, name) => renamePaneGroup(wsById(wsId), id, name),
+  removePaneGroup: (wsId, id) => removePaneGroup(wsById(wsId), id),
   canArrangePanes: (id) => canArrangePanes(wsOfLeaf(id), id),
   restartLeaf,
   restartWithPermissions,
@@ -4651,6 +4894,11 @@ function buildCommands() {
     add(layout, t('app.cmd.arrangeGrid', 'Arrange panes in a grid'), () => arrangePanes(), {
       hint: t('app.cmd.arrangeGridHint', 'Equal panes, as square as the room allows; new panes then tile too')
     })
+  if (canGroupPanes(currentWs.value) && currentWs.value.tree) {
+    const ws = currentWs.value
+    add(layout, t('app.paneGroups.new', 'New group of panes'), () => newPaneGroup(ws))
+    for (const g of paneGroupList(ws)) add(layout, t('app.paneGroups.goTo', 'Go to group: {{name}}', { name: g.name }), () => showPaneGroup(ws, g.id))
+  }
   for (const o of gridOptions) add(layout, t('app.cmd.evenGrid', 'Even grid {{grid}}', { grid: o.label }), () => applyGrid(o.value))
   if (activeId.value) {
     const id = activeId.value
@@ -4910,8 +5158,7 @@ async function launch({ kind, id, sessionOptions = null, accountId, installOnHos
   if (!ws) return
   const leaf = await createLeaf(shellId, agent, ws.cwd, worktree, wsLeafOpts(ws, { sessionOptions, ...account }))
   if (leaf) {
-    ws.tree = leaf
-    showActive(ws, leaf.id)
+    addFirstPane(ws, leaf)
   }
   offerHostInstall(leaf, installOnHost)
 }
@@ -4957,10 +5204,7 @@ async function openPaneBelow(shellId, agent = null, opts = {}) {
   }
   if (activeId.value && ws.tree) return splitLeaf(activeId.value, 'col', agent, shellId, null, { inheritView: true, ...opts })
   const leaf = await createLeaf(shellId, agent, ws.cwd, null, wsLeafOpts(ws, opts))
-  if (leaf) {
-    ws.tree = leaf
-    showActive(ws, leaf.id)
-  }
+  if (leaf) addFirstPane(ws, leaf)
   return leaf
 }
 
@@ -5229,10 +5473,7 @@ async function resumeSession(s) {
     )
   } else {
     const leaf = await createLeaf(selectedShell.value, agent, opts.cwd, null, opts)
-    if (leaf) {
-      ws.tree = leaf
-      showActive(ws, leaf.id)
-    }
+    if (leaf) addFirstPane(ws, leaf)
   }
 }
 
@@ -5262,10 +5503,7 @@ async function continueAgyFromIde(s) {
     leaf = await splitLeaf(activeId.value, placement.value === 'down' ? 'col' : 'row', agent, selectedShell.value, null, { ...opts, before: placement.value === 'left' })
   } else {
     leaf = await createLeaf(selectedShell.value, agent, opts.cwd, null, opts)
-    if (leaf) {
-      ws.tree = leaf
-      showActive(ws, leaf.id)
-    }
+    if (leaf) addFirstPane(ws, leaf)
   }
   if (!leaf) showToast(t('sessionHistory.agyContinue.startFailed', "Couldn't start Antigravity CLI for this conversation."), { kind: 'error' })
   return leaf
@@ -5455,6 +5693,8 @@ function paneWhere(paneId) {
   const layer = document.querySelector(VISIBLE_GRID)
   const el = layer && layer.querySelector(`.pane[data-pane-id="${paneId}"]`) // i18n-ignore
   if (!layer || !el) return ''
+  // In a group that is not on screen: that group's name.
+  if (el.closest('.pane-tile.hidden')) return paneGroupName(wsOfLeaf(paneId), findLeaf(paneId))
   const L = layer.getBoundingClientRect()
   const r = el.getBoundingClientRect()
   if (r.width >= L.width - 4 && r.height >= L.height - 4) return t('app.where.full', 'full')
@@ -5553,7 +5793,7 @@ const launcherAutoPlace = computed(() => {
   const ws = (launcher.targetId && wsOfLeaf(launcher.targetId)) || currentWs.value
   if (!canAutoTile(ws)) return ''
   const target = launcher.targetId && ws.tree ? findLeafIn(ws.tree, launcher.targetId) : null
-  const key = target ? viewKey(target, ws.cwd) : shownGridKey(ws)
+  const key = target ? gridKey(ws, target) : shownGridKey(ws)
   const grid = pruneTree(ws.tree, inGridOf(ws, key))
   return !grid || grid.type === 'leaf' || autoTileActive(ws, key) ? 'grid' : 'largest'
 })
@@ -6279,7 +6519,7 @@ function sendTestNotification() {
 function moveFocus(dir) {
   const layer = document.querySelector(VISIBLE_GRID)
   if (!layer || !activeId.value) return
-  const panes = [...layer.querySelectorAll('.pane[data-pane-id]')].map((el) => ({
+  const panes = [...layer.querySelectorAll('.pane[data-pane-id]')].filter((el) => !el.closest('.pane-tile.hidden')).map((el) => ({
     id: el.dataset.paneId,
     r: el.getBoundingClientRect()
   }))
@@ -6475,6 +6715,20 @@ function updateDropTarget(x, y) {
     }
     return
   }
+  // A group's tab above the panes: the pane goes to that group; the + there:
+  // to a new one. Not an editor or a browser (they are in every group).
+  const groupEl = els.find((el) => el.dataset && el.dataset.groupDrop !== undefined)
+  if (groupEl) {
+    const src = paneDrag.fromSide ? null : findLeaf(paneDrag.srcId)
+    const ws = src && wsOfLeaf(src.id)
+    const id = groupEl.dataset.groupDrop === 'new' ? null : groupEl.dataset.groupDrop
+    if (!ws || !paneGroupTargets(src.id) || paneGroupOf(ws, src) === id) return
+    const r = groupEl.getBoundingClientRect()
+    paneDrag.target = { kind: 'group', id }
+    paneDrag.zoneRect = { left: r.left, top: r.top, width: r.width, height: r.height }
+    paneDrag.label = id === null ? t('app.paneGroups.dropNew', 'Move to a new group') : t('app.drag.moveTo', 'Move to {{ws}}', { ws: paneGroupList(ws).find((g) => g.id === id)?.name || '' })
+    return
+  }
   // Near an outer edge of the workspace: the pane takes that whole side
   // (across the top, down the left…), not just one pane's half.
   const edge = workspaceEdgeAt(x, y)
@@ -6530,8 +6784,10 @@ function mapLeaves(node, fn) {
 // (or gets a fresh shell, see refillEmptiedWorkspace).
 function detachLeaf(ws, leafId) {
   const next = removeLeaf(ws.tree, leafId)
+  // Its group's next pane, when the project has groups (paneViews.js).
+  const beside = next && hasPaneGroups(ws) && ws.activeId === leafId ? gridLeafFor({ ...ws, tree: next }, findLeafIn(ws.tree, leafId)) : null
   ws.tree = next
-  if (ws.activeId === leafId) ws.activeId = next ? firstLeafId(next) : null
+  if (ws.activeId === leafId) ws.activeId = beside ? beside.id : next ? firstLeafId(next) : null
   if (!next) refillEmptiedWorkspace(ws)
 }
 
@@ -6572,8 +6828,14 @@ function movePane(srcId, target) {
   // Put by hand at a place of a grid (a swap keeps the grid): the layout is
   // the user's own now.
   if (target.kind === 'edge' || (target.kind === 'pane' && target.zone !== 'center')) {
-    setGridMode(srcWs, viewKey(src, srcWs.cwd), 'manual')
-    if (dstWsOf) setGridMode(dstWsOf, viewKey(src, dstWsOf.cwd), 'manual')
+    setGridMode(srcWs, gridKey(srcWs, src), 'manual')
+    if (dstWsOf) setGridMode(dstWsOf, gridKey(dstWsOf, src), 'manual')
+  }
+  // On a group's tab, or on the + beside them (a new group).
+  if (target.kind === 'group') {
+    if (target.id === null) newPaneGroup(srcWs, srcId)
+    else movePaneToGroup(srcId, target.id)
+    return
   }
 
   if (target.kind === 'ws') {
@@ -6581,11 +6843,13 @@ function movePane(srcId, target) {
     if (!dst || dst === srcWs) return
     // Auto-tile: its grid closes up as after a close, and it joins the
     // other project's grid as a new pane does.
-    const fromGrid = !isTabLeaf(src) && canAutoTile(srcWs) ? viewKey(src, srcWs.cwd) : null
+    const fromGrid = !isTabLeaf(src) && canAutoTile(srcWs) ? gridKey(srcWs, src) : null
     const retile = fromGrid !== null && autoTileActive(srcWs, fromGrid)
     detachLeaf(srcWs, srcId)
     if (retile && srcWs.tree) tileWorkspace(srcWs, fromGrid)
-    const toGrid = !isTabLeaf(src) && canAutoTile(dst) ? viewKey(src, dst.cwd) : null
+    // Into the group last on screen there.
+    src.paneGroup = shownPaneGroup(dst) || undefined
+    const toGrid = !isTabLeaf(src) && canAutoTile(dst) ? gridKey(dst, src) : null
     const dstGrid = toGrid !== null && dst.tree ? pruneTree(dst.tree, inGridOf(dst, toGrid)) : null
     const anchor = dst.activeId || firstLeafId(dst.tree)
     if (toGrid !== null && (!dstGrid || dstGrid.type === 'leaf' || autoTileActive(dst, toGrid))) {
@@ -6823,6 +7087,8 @@ async function startInEmptyWorkspace(ws, choice) {
   // new pane works in that copy (paneViews.js).
   const from = ws.tree && ws.activeId ? findLeafIn(ws.tree, ws.activeId) : null
   const worktree = from && viewKey(from, ws.cwd) ? { path: leafViewPath(from), branch: '' } : null
+  // Or the empty group on screen (asked before the wait: you may change group).
+  const group = shownPaneGroup(ws)
   const leaf = await createLeaf(shellId, agent, ws.cwd, worktree, wsLeafOpts(ws, account))
   if (!leaf) return null
   if (!workspaces.value.includes(ws)) {
@@ -6831,6 +7097,7 @@ async function startInEmptyWorkspace(ws, choice) {
   }
   // Something opened there meanwhile (a pane dropped, a second pick), or
   // only editor or browser tabs are there: next to it.
+  if (group) leaf.paneGroup = group
   ws.tree = ws.tree ? reactive({ type: 'split', id: newId('split'), dir: 'row', sizes: [50, 50], children: [ws.tree, leaf] }) : leaf
   ws.activeId = leaf.id
   ws.view = 'terminal'
@@ -8130,7 +8397,7 @@ async function openCard({ wsId, path, isMain }) {
       }
       return
     }
-    await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, null, opts)
+    await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, null, { ...opts, group: shownPaneGroup(ws) })
     return
   }
   const task = !isMain ? boardTasks.find((t) => t.wsId === ws.id && t.worktree && t.worktree.path === path) : null
@@ -8156,7 +8423,7 @@ async function openCard({ wsId, path, isMain }) {
     }
     return
   }
-  await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, worktree, isMain ? {} : { cwd: path })
+  await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, worktree, { group: shownPaneGroup(ws), ...(isMain ? {} : { cwd: path }) })
 }
 function activateCardByKey(key) {
   const card = cardByKey(key)
@@ -9315,21 +9582,24 @@ async function startTask(spec, opts = {}) {
       updateTask(task.id, { column: 'todo' })
       return { error: t('app.task.folderChangedKept', 'The workspace folder changed. The task and any prepared copy were kept in To do; no agent was started.') }
     }
+    // A lead's agent goes in the lead's group (paneViews.js).
+    const lead = opts.teamId ? teamLead(opts.teamId) : null
+    const group = backgroundGroup(ws, lead)
+    const back = opts.teamId ? holdScreen(ws) : null
+    const roomy = opts.roomy || !ws.activeId ? roomyLeaf(ws, group) : null
     const target =
-      opts.roomy && ws.tree ? largestLeaf(ws.tree).id : ws.activeId && findLeaf(ws.activeId) ? ws.activeId : null
+      roomy && roomy.id ? roomy.id : ws.activeId && findLeaf(ws.activeId) ? ws.activeId : null
     // A lead's agent (opts.teamId) starts in the background: the pane you are
     // in, and one maximized, stay as they were.
     const keep = ws.activeId
     const max = maximizedId.value
     leaf = target
-      ? await splitLeaf(target, opts.roomy ? largestLeaf(ws.tree).dir : 'row', agent, selectedShell.value, worktree)
+      ? await splitLeaf(target, roomy ? roomy.dir : 'row', agent, selectedShell.value, worktree, { group })
       : await createLeaf(selectedShell.value, agent, ws.cwd, worktree, wsLeafOpts(ws))
-    if (leaf && !target) {
-      ws.tree = leaf
-      showActive(ws, leaf.id)
-    }
+    if (leaf && !target) addFirstPane(ws, leaf)
     if (leaf && opts.teamId) {
       if (keep && findLeaf(keep)) ws.activeId = keep
+      else if (back) back()
       if (max && maximizedId.value === leaf.id) maximizedId.value = findLeaf(max) ? max : null
     }
     fresh = true
@@ -12426,14 +12696,17 @@ async function makeTaskCopy(ws, title) {
 // A new pane in a workspace (its largest pane is split), launched with the
 // user's settings for that agent (permissions, Yolo, account): a worker, or
 // an automation's run. The pane you are in stays the active one.
-async function openBackgroundAgentPane({ ws, agent, worktree, launchOptions, automationLaunch = null }) {
+async function openBackgroundAgentPane({ ws, agent, worktree, launchOptions, automationLaunch = null, near = null }) {
   if (!workspaces.value.includes(ws)) return null
   const keep = ws.activeId
   // A pane maximized there stays so (splitLeaf gives full screen to the new
   // pane); full screen ends if that pane closed meanwhile.
   const max = maximizedId.value
-  const target = ws.tree ? largestLeaf(ws.tree) : null
-  const extra = { launchOptions, ...(automationLaunch ? { automationLaunch } : {}) }
+  // near: the agent that asked for it (a worker goes in its group).
+  const group = backgroundGroup(ws, near)
+  const back = holdScreen(ws)
+  const target = roomyLeaf(ws, group)
+  const extra = { group, launchOptions, ...(automationLaunch ? { automationLaunch } : {}) }
   const leaf =
     target && target.id
       ? await splitLeaf(target.id, target.dir, agent, selectedShell.value, worktree, extra)
@@ -12443,6 +12716,7 @@ async function openBackgroundAgentPane({ ws, agent, worktree, launchOptions, aut
     ws.tree = leaf
     ws.activeId = leaf.id
   } else if (keep && findLeaf(keep)) ws.activeId = keep
+  else if (back) back()
   if (max && maximizedId.value === leaf.id) maximizedId.value = findLeaf(max) ? max : null
   numberPanes()
   return leaf
@@ -12697,8 +12971,9 @@ const cliRequests = createCliRequests({
   async openPane({ ws, agent, shellId, sessionOptions }) {
     if (!workspaces.value.includes(ws)) return null
     const shell = shellId || selectedShell.value
-    const target = ws.tree ? largestLeaf(ws.tree) : null
-    const opts = sessionOptions ? { sessionOptions } : {}
+    const group = shownPaneGroup(ws)
+    const target = roomyLeaf(ws, group)
+    const opts = { group, ...(sessionOptions ? { sessionOptions } : {}) }
     let leaf
     if (target && target.id) leaf = await splitLeaf(target.id, target.dir, agent, shell, null, opts)
     else {
@@ -13024,6 +13299,7 @@ const agentTerminalTargets = createAgentTerminalTargets({
   paneLabel,
   hostLabel: (id) => remoteHostLabel(id),
   agentName: (leaf) => programLabel(leaf),
+  paneGroupName,
   projectShared: (id) => !!(liveHostOn.value && liveShare.isShared(id)),
   // Across a Live Share session: the host's agents on a guest's screen, and the guests' agents that wrote to one of yours.
   liveRelay: { guest: () => liveShare.relayGuest(), peers: (paneId) => liveShare.relayPeers(paneId) },
@@ -13275,7 +13551,7 @@ watch(activeId, (id) => id && agentTerminalTargets.touch(id))
     // A divider moved by hand: that grid's sizes are the user's now.
     const owner = ids.length ? wsOfLeaf(ids[0]) : null
     const leaf = owner ? findLeafIn(owner.tree, ids[0]) : null
-    if (leaf) setGridMode(owner, viewKey(leaf, owner.cwd), 'manual')
+    if (leaf) setGridMode(owner, gridKey(owner, leaf), 'manual')
   }
   window.addEventListener('tessel-panes-resized', onResized)
   onBeforeUnmount(() => window.removeEventListener('tessel-panes-resized', onResized))
@@ -15072,6 +15348,7 @@ async function restoreOrSeedLayout() {
       if (snap.fromCopy === true) ws.fromCopy = true
       // Auto-tile: which grids were arranged by hand (none in an older layout).
       ws.gridModes = savedGridModes(snap)
+      ws.paneGroups = savedPaneGroups(snap.paneGroups)
       made.push(ws)
     }
     // The project you were in comes back first and is shown at once, while
@@ -15105,7 +15382,9 @@ async function restoreOrSeedLayout() {
         if (!leaf) continue
         ws.tree = leaf
       }
-      ws.activeId = ws.tree ? firstAwakeLeafId(ws.tree) : null
+      // The group you were in comes back on screen.
+      const group = hasPaneGroups(ws) ? pruneTree(ws.tree, inGridOf(ws, gridKey(ws, null))) : null
+      ws.activeId = ws.tree ? firstAwakeLeafId(group || ws.tree) : null
       restored[i] = ws
       // Before the next project of the saved order already back, else last.
       const after = restored.slice(i + 1).find(Boolean)
@@ -15985,6 +16264,7 @@ onBeforeUnmount(() => {
                 <ViewTabs
                   :leaves="view.tabs"
                   :shown="view.shown"
+                  :groups="groupStrip(ws, view)"
                   @select="(id, path) => showViewTab(ws, id, path)"
                   @close="(id, path) => closeViewTab(id, path)"
                   @keep="(id, path) => keepViewTab(id, path)"
@@ -15992,7 +16272,7 @@ onBeforeUnmount(() => {
                 />
               </div>
               <div class="view-room">
-                <PaneGrid v-if="view.grid" :node="view.grid" />
+                <PaneGrid v-if="view.grid || view.others.length" :node="view.grid" :others="view.others" />
               </div>
             </div>
             <!-- Each editor and browser pane: a tab of its own, the whole room

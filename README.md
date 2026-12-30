@@ -30,6 +30,13 @@ working on Tessel itself (see [Build from source](#build-from-source)).
 - **Split, drag and arrange**: split right or down, drag dividers, even grid
   presets (2×2, 3×2, …), drag a pane by its header to any side of another pane
   or of the whole workspace, maximize one pane.
+- **Groups of panes**: split one project's terminals and agents into groups of
+  your own (one per piece of work, say), each a tab above the panes. The **+**
+  after Terminal makes one, a click shows it, a double-click renames it; move a
+  pane by dropping its header on a group's tab, or from its menu. A dot on a tab
+  says an agent there is working or waits for you. Panes in the other groups
+  keep running, agents of different groups still write to each other, and the
+  groups come back on the next launch. Removing a group closes nothing.
 - **Workspaces and projects**: the left sidebar groups workspaces by project
   folder; drag projects to put them in your order (or Alt+Up / Alt+Down on
   one), and fold or open them all at once with the button at the top of the

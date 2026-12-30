@@ -276,7 +276,8 @@ export function createAgentTerminalTargets(deps) {
     id: l.id,
     name: deps.paneLabel(l),
     agent: l.kind === 'chat' ? 'chat' : deps.agentName(l),
-    project: String(w.name || '').slice(0, 100),
+    // With its group of panes, when the project has some (paneViews.js).
+    project: [w.name, deps.paneGroupName && deps.paneGroupName(w, l)].filter(Boolean).join(' / ').slice(0, 100),
     where: l.remoteHostId ? `SSH ${deps.hostLabel(l.remoteHostId)}` : 'this computer' // i18n-ignore
   })
   const isTerminal = (l, me) => l && l.type === 'leaf' && l.id !== me.id && (l.kind === 'shell' || l.kind === 'agent')

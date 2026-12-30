@@ -17,7 +17,7 @@ import { isRemotePath, parseRemotePath, remoteRoot } from '../../../shared/remot
 import { sleepsAtStart } from '../../../shared/agentSleep'
 import { FOUND_IN_FILES, OWN_ID_AGENTS, resumeArgs, resumeLine, safeSessionId } from '../agentResumeLine'
 import { samePath, validSavedFiles } from '../editor/editorTabs'
-import { leafViewPath, viewKey } from '../paneViews'
+import * as paneViews from '../paneViews'
 import { claudeStartChoice, codexResumes, hasClaudeYoloFlag, hostCodexNoDaemon, remoteCodexNoDaemon, rootSafeClaudeArgs } from '../remoteAgentLaunch'
 import { prefetchAttaches, terminalLeafIds } from '../restoreAttach'
 
@@ -146,8 +146,7 @@ function makeWindow({ running = [], settings = {}, layout = null, held = false }
     exitOf: () => null,
     performance,
     currentWs: current,
-    viewKey,
-    leafViewPath,
+    ...paneViews,
     findLeafIn: (node, id) => {
       let hit = null
       const walk = (n) => {

@@ -10,7 +10,7 @@ import vm from 'vm'
 import { join } from 'path'
 import { computed, reactive, ref } from 'vue'
 import * as launcher from '../projectLauncher'
-import { viewKey, leafViewPath } from '../paneViews'
+import * as paneViews from '../paneViews'
 import { validHostAccount, hostAccountChoice, defaultHostAccount } from '../hostAccounts'
 import { prefetchAttaches, terminalLeafIds } from '../restoreAttach'
 import { savedGridModes } from '../paneGrid'
@@ -69,8 +69,7 @@ function load({ projectOpen = 'ask', remoteStatus = {} } = {}) {
     newId: (p) => `${p}-${++n}`,
     agentById: (id) => AGENTS.find((a) => a.id === id) || null,
     findLeafIn: (node, id) => (node && node.id === id ? node : null),
-    viewKey,
-    leafViewPath,
+    ...paneViews,
     // Its tabs above the panes (paneViews.js): none here.
     emptyGridShown: () => false,
     createLeaf: vi.fn(async (shellId, agent, cwd, worktree, opts) => reactive({ type: 'leaf', id: `pane-${++n}`, shellId, agentId: agent ? agent.id : null, cwd, ...opts })),
@@ -318,6 +317,7 @@ describe('a restored layout', () => {
       savedRemote: (r) => (r ? { ...r } : null),
       savedGroup: () => null,
       savedGridModes,
+      ...paneViews,
       deserializeNode: vi.fn(deserialize),
       createLeaf: vi.fn(async () => ({ type: 'leaf', id: 'pane-fresh' })),
       selectedShell: ref('powershell'),

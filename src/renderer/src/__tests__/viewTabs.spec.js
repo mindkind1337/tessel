@@ -40,6 +40,7 @@ function load({ tree, activeId, cwd = 'C:\\p' } = {}) {
     ...paneViews,
     ...paneGrid,
     computed,
+    ref,
     reactive,
     watch,
     nextTick: (fn) => Promise.resolve().then(fn),

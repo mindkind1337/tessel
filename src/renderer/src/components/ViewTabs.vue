@@ -5,8 +5,8 @@
 // browser's × (or a middle-click) closes it. Drawn above the grid on the
 // Terminal tab, and in the header of the editor or browser on screen, so it
 // is always the one line at the top: Terminal first, always.
-import { computed } from 'vue'
-import { Globe, SquareTerminal, X } from 'lucide-vue-next'
+import { computed, inject } from 'vue'
+import { Globe, Plus, SquareTerminal, X } from 'lucide-vue-next'
 import { t } from '../i18n'
 import { docPathOf, samePath, pathKey } from '../editor/editorTabs'
 import { docs } from '../editor/documents'
@@ -20,8 +20,15 @@ const props = defineProps({
   // The view's editor and browser panes, in the order of its tree.
   leaves: { type: Array, default: () => [] },
   // The tab on screen: 'terminal' or a pane's id.
-  shown: { type: String, default: 'terminal' }
+  shown: { type: String, default: 'terminal' },
+  // The project's groups of panes (App.vue groupStrip): { wsId, shown, full,
+  // list: [{ id, name, count, waiting, working }] }; the list is empty until
+  // the first group is made, null where there can be none. Each is a tab in
+  // place of Terminal: click to show it, double-click to rename it, drop a
+  // pane on it; the + after them makes one.
+  groups: { type: Object, default: null }
 })
+const ctx = inject('panelCtx', null)
 // select / close (id, path): path: a file of an editor (its tab); keep (id,
 // path): a preview file's tab double-clicked stays open; drag (id, event):
 // an editor's or a browser's tab (or the line's free space: id null) pulled,
@@ -75,12 +82,53 @@ function browserTab(leaf) {
   const label = leaf.title || (url && hostOf(url)) || t('app.viewTabs.browser', 'Browser')
   return { key: leaf.id, id: leaf.id, path: null, kind: 'browser', label, hint: hostHint(leaf, url ? displayUrl(url) : label), leaf, host: !!hostOf2(leaf) }
 }
+function groupHint(g) {
+  const lines = [g.name, g.count === 1 ? t('app.status.paneOne', '1 pane') : t('app.status.panes', '{{count}} panes', { count: g.count })]
+  if (g.working) lines.push(t('app.status.working', '{{count}} working', { count: g.working }))
+  if (g.waiting) lines.push(t('app.status.waiting', '{{count}} waiting for you', { count: g.waiting }))
+  lines.push(t('app.paneGroups.hint', 'Double-click to rename. Drop a pane here to move it to this group.'))
+  return lines.join('\n')
+}
+const gridTabs = computed(() => {
+  const list = props.groups ? props.groups.list : []
+  if (!list.length)
+    return [{ key: 'terminal', id: 'terminal', path: null, kind: 'terminal', label: t('app.viewTabs.terminal', 'Terminal'), hint: t('app.viewTabs.terminalHint', 'The terminals and agents of this project') }]
+  return list.map((g) => ({ key: `group:${g.id}`, id: g.id ? `group:${g.id}` : 'terminal', path: null, kind: 'terminal', label: g.name, hint: groupHint(g), group: g })) // i18n-ignore
+})
+const canAddGroup = computed(() => !!(ctx && ctx.newPaneGroup && props.groups && !props.groups.full))
+const isEditing = (tab) => !!(tab.group && ctx && ctx.paneGroupEdit && ctx.paneGroupEdit.value && ctx.paneGroupEdit.value.wsId === props.groups.wsId && ctx.paneGroupEdit.value.id === tab.group.id)
+// The name typed in a group's tab: Enter or a click elsewhere keeps it,
+// Escape leaves it as it was.
+let renamed = false
+const vNameInput = {
+  mounted: (el, binding) => {
+    renamed = false
+    // Once: the tabs are drawn again each time an agent's state changes, and
+    // a bound value would take back what is being typed.
+    el.value = binding.value
+    // After what the group's screen does to the keyboard when it comes up.
+    setTimeout(() => {
+      if (!el.isConnected || getComputedStyle(el).visibility === 'hidden') return
+      el.focus({ preventScroll: true })
+      el.select()
+    }, 60)
+  }
+}
+function endRename(tab, name) {
+  if (renamed || !isEditing(tab)) return
+  renamed = true
+  ctx.renamePaneGroup(props.groups.wsId, tab.group.id, name)
+}
+function onDblClick(tab) {
+  if (tab.preview) emit('keep', tab.id, tab.path)
+  else if (tab.group && ctx && ctx.editPaneGroup) ctx.editPaneGroup(props.groups.wsId, tab.group.id)
+}
 const tabs = computed(() => [
-  { key: 'terminal', id: 'terminal', path: null, kind: 'terminal', label: t('app.viewTabs.terminal', 'Terminal'), hint: t('app.viewTabs.terminalHint', 'The terminals and agents of this project') },
+  ...gridTabs.value,
   ...props.leaves.flatMap((leaf) => (leaf.kind === 'editor' ? editorTabs(leaf) : [browserTab(leaf)]))
 ])
 // On screen: its view, and for a file its editor's current file.
-const isActive = (tab) => tab.id === props.shown && (!tab.path || tab.current)
+const isActive = (tab) => (tab.group ? props.shown === 'terminal' && props.groups.shown === tab.group.id : tab.id === props.shown) && (!tab.path || tab.current)
 
 // An editor's or a browser's tab pulled moves that pane (not its x); the
 // line's free space moves the pane it sits in (id null).
@@ -106,22 +154,22 @@ function onAuxClick(e, tab) {
     @pointerdown.stop="onStripPointerDown"
     @dblclick.stop
   >
+    <template v-for="(tab, i) in tabs" :key="tab.key">
     <div
-      v-for="tab in tabs"
-      :key="tab.key"
       class="view-tab"
-      :class="[tab.kind, { active: isActive(tab), preview: tab.preview, dirty: tab.dirty, deleted: tab.deleted, failed: tab.failed, host: tab.host }]"
+      :class="[tab.kind, { active: isActive(tab), preview: tab.preview, dirty: tab.dirty, deleted: tab.deleted, failed: tab.failed, host: tab.host, group: tab.group }]"
       role="tab"
       tabindex="0"
       data-test="view-tab"
       :data-tab="tab.id"
       :data-path="tab.path || undefined"
+      :data-group-drop="tab.group ? tab.group.id : undefined"
       :aria-selected="isActive(tab)"
       :title="tab.hint"
       @click="emit('select', tab.id, tab.path)"
-      @dblclick="tab.preview && emit('keep', tab.id, tab.path)"
-      @keydown.enter.prevent="emit('select', tab.id, tab.path)"
-      @keydown.space.prevent="emit('select', tab.id, tab.path)"
+      @dblclick="onDblClick(tab)"
+      @keydown.enter.self.prevent="emit('select', tab.id, tab.path)"
+      @keydown.space.self.prevent="emit('select', tab.id, tab.path)"
       @mousedown.middle.prevent
       @pointerdown="onTabPointerDown($event, tab)"
       @auxclick="onAuxClick($event, tab)"
@@ -133,7 +181,39 @@ function onAuxClick(e, tab) {
         <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       <Globe v-else class="view-tab-icon" :size="14" aria-hidden="true" />
-      <span class="view-tab-label">{{ tab.label }}</span>
+      <input
+        v-if="isEditing(tab)"
+        v-name-input="tab.label"
+        class="view-tab-name"
+        data-test="group-name"
+        maxlength="60"
+        :aria-label="t('app.paneGroups.rename', 'Name of the group')"
+        @click.stop
+        @dblclick.stop
+        @pointerdown.stop
+        @keydown.stop
+        @keydown.enter.prevent="endRename(tab, $event.target.value)"
+        @keydown.escape.prevent="endRename(tab, null)"
+        @blur="endRename(tab, $event.target.value)"
+      />
+      <span v-else class="view-tab-label">{{ tab.label }}</span>
+      <template v-if="tab.group && !isEditing(tab)">
+        <span class="view-tab-count" data-test="group-count" aria-hidden="true">{{ tab.group.count }}</span>
+        <span v-if="!isActive(tab) && (tab.group.waiting || tab.group.working)" class="view-tab-state" :class="tab.group.waiting ? 'waiting' : 'working'" data-test="group-state" aria-hidden="true"></span>
+        <button
+          v-if="tab.group.id && ctx && ctx.removePaneGroup"
+          type="button"
+          class="view-tab-close"
+          tabindex="-1"
+          data-test="group-remove"
+          :title="t('app.paneGroups.remove', 'Remove this group (nothing is closed: its panes go to {{name}})', { name: groups.list[0].name })"
+          :aria-label="t('app.paneGroups.remove', 'Remove this group (nothing is closed: its panes go to {{name}})', { name: groups.list[0].name })"
+          @click.stop="ctx.removePaneGroup(groups.wsId, tab.group.id)"
+          @dblclick.stop
+        >
+          <X :size="12" aria-hidden="true" />
+        </button>
+      </template>
       <PageAudioButton v-if="tab.leaf" :leaf="tab.leaf" />
       <span v-if="tab.dirty" class="view-tab-dirty" :title="t('app.viewTabs.unsaved', 'Unsaved changes')" aria-hidden="true"></span>
       <button
@@ -151,6 +231,19 @@ function onAuxClick(e, tab) {
         <X :size="12" aria-hidden="true" />
       </button>
     </div>
+    <button
+      v-if="canAddGroup && i === gridTabs.length - 1"
+      type="button"
+      class="view-tab-add"
+      data-test="group-add"
+      data-group-drop="new"
+      :title="t('app.paneGroups.addHint', 'New group of panes in this project. You can also drop a pane here.')"
+      :aria-label="t('app.paneGroups.new', 'New group of panes')"
+      @click.stop="ctx.newPaneGroup(groups.wsId)"
+    >
+      <Plus :size="14" aria-hidden="true" />
+    </button>
+    </template>
   </div>
 </template>
 
@@ -211,6 +304,59 @@ function onAuxClick(e, tab) {
 .view-tab.terminal {
   flex-shrink: 0;
   padding-right: 12px;
+}
+.view-tab.group {
+  padding-right: 4px;
+}
+.view-tab-count {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+/* A group out of sight has an agent waiting for you, or at work. */
+.view-tab-state {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.view-tab-state.waiting {
+  background: var(--warn);
+}
+.view-tab-name {
+  width: 120px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  outline: none;
+}
+.view-tab-add {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.view-tab-add:hover,
+.view-tab-add:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
 }
 .view-tab:hover {
   color: var(--text);

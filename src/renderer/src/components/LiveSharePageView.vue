@@ -59,6 +59,7 @@ function activate() {
           v-if="viewTabs"
           :leaves="viewTabs.leaves"
           :shown="viewTabs.shown"
+          :groups="viewTabs.groups"
           @select="(id, path) => ctx.selectViewTab && ctx.selectViewTab(node.id, id, path)"
           @close="(id, path) => (ctx.closeViewTab ? ctx.closeViewTab(id, path) : ctx.closeLeaf(id))"
           @keep="(id, path) => ctx.keepViewTab && ctx.keepViewTab(id, path)"

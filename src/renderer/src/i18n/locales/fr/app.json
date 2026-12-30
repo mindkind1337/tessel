@@ -17,6 +17,16 @@
       "agent": "Agent",
       "browser": "Navigateur"
     },
+    "paneGroups": {
+      "defaultName": "Groupe {{n}}",
+      "new": "Nouveau groupe de panneaux",
+      "addHint": "Nouveau groupe de panneaux dans ce projet. Vous pouvez aussi y déposer un panneau.",
+      "goTo": "Aller au groupe : {{name}}",
+      "dropNew": "Déplacer dans un nouveau groupe",
+      "hint": "Double-cliquez pour renommer. Déposez un panneau ici pour le mettre dans ce groupe.",
+      "rename": "Nom du groupe",
+      "remove": "Retirer ce groupe (rien n’est fermé : ses panneaux vont dans {{name}})"
+    },
     "viewTabs": {
       "terminal": "Terminal",
       "terminalHint": "Les terminaux et les agents de ce projet",

@@ -7,6 +7,7 @@ import fs from 'fs'
 import vm from 'vm'
 import { join } from 'path'
 import { reactive } from 'vue'
+import * as paneViews from '../paneViews'
 
 const source = fs.readFileSync(join(process.cwd(), 'src/renderer/src/App.vue'), 'utf8')
 function slice(from, to) {
@@ -29,6 +30,7 @@ function loadMove(workspaces) {
   const findLeaf = (id) => workspaces.flatMap((w) => leavesOf(w.tree)).find((l) => l.id === id) || null
   const wsOfLeaf = (id) => workspaces.find((w) => leavesOf(w.tree).some((l) => l.id === id)) || null
   const ctx = {
+    ...paneViews,
     t,
     reactive,
     agentTerminalTargets: { touch: () => {} },

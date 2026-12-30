@@ -9,7 +9,7 @@
 // row by row, in their order; the rows share the panes as evenly as they can
 // (the longer rows first) and each row's panes share its width equally, so a
 // shorter row stretches its panes to the full width.
-import { isTabLeaf, viewKey } from './paneViews'
+import { isTabLeaf, gridKey } from './paneViews'
 
 // Cells as square as the room allows, a little wider than tall (a terminal's
 // lines are long), never under about 45 columns or 6 lines when avoidable.
@@ -176,7 +176,7 @@ export function savedGridModes(snap) {
 // version before this one (going back), manualSizes for the folder's grid.
 // -> fields to spread into the saved project ({} when none).
 export function gridModeFields(ws) {
-  const live = new Set(treeLeaves(ws && ws.tree, (l) => !isTabLeaf(l)).map((l) => viewKey(l, ws.cwd)))
+  const live = new Set(treeLeaves(ws && ws.tree, (l) => !isTabLeaf(l)).map((l) => gridKey(ws, l)))
   const modes = {}
   for (const [key, mode] of Object.entries((ws && ws.gridModes) || {})) if (live.has(key) && (mode === 'manual' || mode === 'tiled')) modes[key] = mode
   if (!Object.keys(modes).length) return {}

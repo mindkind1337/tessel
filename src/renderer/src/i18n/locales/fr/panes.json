@@ -597,6 +597,8 @@
       "splitRight": "Diviser à droite",
       "splitDown": "Diviser vers le bas",
       "arrangeGrid": "Organiser les panneaux en grille",
+      "toGroup": "Déplacer dans le groupe : {{name}}",
+      "toNewGroup": "Déplacer dans un nouveau groupe",
       "model": "Modèle…",
       "modelHint": "Choisir le modèle utilisé par cet agent",
       "restartYolo": "Redémarrer en Yolo",

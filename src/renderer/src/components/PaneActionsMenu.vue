@@ -7,6 +7,7 @@ import { t } from '../i18n'
 const props = defineProps(["ctxMenu","paneTitle","closeCtxMenuAndRefocus","node","team","teamFactTitle","isLead","isAgent","yoloTitle","statusTitle","exited","asksApproval","limit","limitState","agentStatus","estimatedState","needsYou","stuck","track","cache","cacheTitle","cacheLeft","unsent","launchStale","menuResolveUnsent","applyTitle","menuRestartApply","menuCopy","menuPaste","menuCopyOutput","menuClear","menuResetTerminal","menuCopySession","menuFind","hasModelChoice","modelTitle","menuModel","modelText","sessionPillLabel","paneModelList","paneValues","ctx","menuVoice","settings","menuPickVoice","lsTextSize","menuLsTextSize","otherPanes","menuSendSelection","menuAskReview","closeCtxMenu","leadToggleText","leaveTeamText","startEditTitle","isMaximized","menuOpenHere","menuSplit","menuRestart","accountRestartChoices","menuRestartOnAccount","canSignInOnHost","menuSignInOnHost","hostName","accountInfo","canCheckHostAccount","menuCheckHostAccount","menuCopyAccountDetails","canMakeHostDefault","menuMakeHostDefault","canViewTranscript","menuViewTranscript","transcriptOpen","canOpenAsChat","menuOpenAsChat","chatViewAvailable","canContinueOnHost","continueOnHostReason","menuContinueOnHost","canSwitchYolo","menuSwitchYolo","yoloFolder","yoloFolderOn","menuYoloFolder","folderName","menuClose","isChat","disabledReasons"])
 const unavailable = name => props.disabledReasons?.[name] || ''
 const menuRef = ref(null)
+const groupTargets = () => (props.ctx.paneGroupTargets ? props.ctx.paneGroupTargets(props.node.id) : null)
 defineExpose({ focus: options => menuRef.value?.focus(options), contains: target => menuRef.value?.contains(target), getBoundingClientRect: () => menuRef.value.getBoundingClientRect() })
 </script>
 <template>
@@ -178,6 +179,11 @@ defineExpose({ focus: options => menuRef.value?.focus(options), contains: target
       <!-- Not in the floating terminal's pane (not in the grid). -->
       <template v-if="!ctx.floating">
         <button v-if="ctx.canArrangePanes && ctx.canArrangePanes(node.id)" class="ctx-menu-item" @click="(closeCtxMenu(), ctx.arrangePanes(node.id))">{{ t('pane.menu.arrangeGrid', 'Arrange panes in a grid') }}</button>
+        <!-- The project's groups of panes (App.vue paneGroupTargets). -->
+        <template v-if="groupTargets()">
+          <button v-for="g in groupTargets().list" :key="'group-' + g.id" class="ctx-menu-item" data-test="menu-to-group" @click="(closeCtxMenu(), ctx.movePaneToGroup(node.id, g.id))" v-text="t('pane.menu.toGroup', 'Move to group: {{name}}', { name: g.name })"></button>
+          <button v-if="!groupTargets().full" class="ctx-menu-item" data-test="menu-to-new-group" @click="(closeCtxMenu(), ctx.movePaneToGroup(node.id, null))">{{ t('pane.menu.toNewGroup', 'Move to a new group') }}</button>
+        </template>
         <button class="ctx-menu-item" @click="menuOpenHere">{{ t('pane.menu.openHere', 'Open terminal or agent here…') }}</button>
         <button class="ctx-menu-item" @click="menuSplit('row')">
           {{ t('pane.menu.splitRight', 'Split right') }}<span class="ctx-menu-shortcut">▥</span>
