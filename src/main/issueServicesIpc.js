@@ -14,6 +14,7 @@ export function registerIssueServices({ ipcMain, dir, safeStorage, github, linea
       'chooseRepo',
       'list',
       'watch',
+      'watchAccount',
       'detail',
       'createIssue',
       'createPr',

@@ -28,6 +28,14 @@ const THREAD_LIMIT = 50
 const THREAD_COMMENTS = 10
 const COMMENT_CHARS = 4000
 const COMMENTS_TOTAL_CHARS = 48 * 1024
+// Every repository of the signed-in account in one request (watchAccount).
+const ACCOUNT_FIELDS = 'number title url createdAt author { __typename login } repository { nameWithOwner }'
+const ACCOUNT_QUERY = `query {
+  viewer { login }
+  search(query: "is:open archived:false user:@me -author:@me sort:created-desc", type: ISSUE, first: 100) {
+    nodes { __typename ... on Issue { ${ACCOUNT_FIELDS} } ... on PullRequest { ${ACCOUNT_FIELDS} } }
+  }
+}`
 const THREADS_QUERY = [
   'query($owner: String!, $name: String!, $number: Int!) {',
   '  repository(owner: $owner, name: $name) {',
@@ -937,6 +945,29 @@ export function createGithubService({
         }
       }
       return { ok: true, followed: true, repo: repo.nameWithOwner, items }
+    }),
+    // The same for every repository of the signed-in GitHub account, whether
+    // its project is open here, on an SSH host or not in Tessel at all.
+    // -> { ok, followed: false, missing | signedOut } | { ok, followed: true,
+    // login, items (each with its repo) }
+    watchAccount: safe(async () => {
+      if (!executable) return { ok: true, followed: false, missing: true }
+      const result = await command(executable, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${ACCOUNT_QUERY}`], home, { raw: true })
+      if (result.code === 'ENOENT') return { ok: true, followed: false, missing: true }
+      // gh ends with 4 when nobody is signed in; an expired sign-in is a 401.
+      if (result.code === 4 || (result.code === 1 && /HTTP 401|Bad credentials/i.test(result.stderr))) return { ok: true, followed: false, signedOut: true }
+      if (result.code !== 0) commandError(result)
+      const data = json(result)?.data
+      const login = str(data?.viewer?.login, 100)
+      if (!login) fail('response', t('main.github.unreadable', 'GitHub CLI returned an unreadable response. Update gh and try again.'))
+      const items = []
+      for (const value of array(data?.search?.nodes)) {
+        const repo = str(value?.repository?.nameWithOwner, 200)
+        const url = httpsUrl(value?.url)
+        if (!repo || !url || !count(value?.number) || value?.author?.__typename === 'Bot') continue
+        items.push({ kind: value.__typename === 'PullRequest' ? 'prs' : 'issues', number: value.number, title: str(value.title, 500), url, author: str(value?.author?.login, 100), createdAt: str(value.createdAt, 64), repo })
+      }
+      return { ok: true, followed: true, login, items }
     }),
     detail: safe(async ({ cwd, kind, number }) => {
       const type = kindInput(kind)

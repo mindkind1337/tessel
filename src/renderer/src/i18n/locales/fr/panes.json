@@ -1,5 +1,7 @@
 {
   "statusBar": {
+    "githubSignIn": "Se connecter à GitHub",
+    "githubSignInTitle": "Tessel ne peut pas voir vos nouveaux tickets et PR : connectez-vous à GitHub",
     "awake": {
       "on": "Activé",
       "onHint": "Maintenir cet ordinateur éveillé en permanence",

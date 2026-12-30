@@ -68,7 +68,7 @@ function previewSound() {
         <label class="set-row set-row-nested">
           <div class="set-label">
             {{ t('settings.alerts.github', 'New GitHub issues and pull requests') }}
-            <span class="set-hint">{{ t('settings.alerts.githubHint', 'Counted on the Issues button for your open projects, when someone else opens one in a repository you maintain. Checked every 10 minutes with the GitHub CLI (gh).') }}</span>
+            <span class="set-hint">{{ t('settings.alerts.githubHint', 'Counted on the Issues button when someone else opens one in a repository of your GitHub account, or in an open project you maintain. Checked every 3 minutes, and when you open that menu, with the GitHub CLI (gh).') }}</span>
           </div>
           <input v-model="settings.githubWatch" type="checkbox" class="set-switch" data-test="github-watch" />
         </label>

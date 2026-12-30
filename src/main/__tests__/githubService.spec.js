@@ -90,6 +90,21 @@ describe('GitHub service read contracts', () => {
     expect(await other.service.watch({ cwd })).toEqual({ ok: true, followed: false })
     expect(other.calls.some((c) => c.args[1] === 'list')).toBe(false)
   })
+  it('watchAccount: every repository of the account in one read; signed out, expired and offline told apart', async () => {
+    const node = (number, extra = {}) => ({ __typename: 'Issue', number, title: 'T', url: `https://github.com/me/a/issues/${number}`, createdAt: '2026-12-30', author: { __typename: 'User', login: 'octo' }, repository: { nameWithOwner: 'me/a' }, ...extra })
+    let answer = response({ data: { viewer: { login: 'me' }, search: { nodes: [node(1), node(2, { __typename: 'PullRequest' }), node(3, { author: { __typename: 'Bot', login: 'dependabot' } }), null] } } })
+    const { service, calls } = fixture(() => answer)
+    const found = await service.watchAccount()
+    expect(found).toMatchObject({ ok: true, followed: true, login: 'me' })
+    expect(found.items.map((i) => [i.kind, i.number, i.repo, i.author])).toEqual([['issues', 1, 'me/a', 'octo'], ['prs', 2, 'me/a', 'octo']])
+    expect(calls).toHaveLength(1)
+    answer = { code: 4, stdout: '', stderr: 'gh auth login' }
+    expect(await service.watchAccount()).toEqual({ ok: true, followed: false, signedOut: true })
+    answer = { code: 1, stdout: '', stderr: 'gh: Bad credentials (HTTP 401)' }
+    expect(await service.watchAccount()).toEqual({ ok: true, followed: false, signedOut: true })
+    answer = { code: 1, stdout: '', stderr: 'dial tcp: connection refused' }
+    expect(await service.watchAccount()).toMatchObject({ ok: false })
+  })
   it('watch: a folder without a GitHub repository, or a remote project, is not followed', async () => {
     const none = fixture()
     none.runner.mockResolvedValue({ code: 1, stdout: '', stderr: 'fatal: not a git repository' })

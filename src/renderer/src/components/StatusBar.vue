@@ -8,6 +8,7 @@
 // Right-click the bar to choose its indicators.
 import { ref, computed, watch, inject, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
+  CircleAlert,
   Coffee,
   MemoryStick,
   Terminal,
@@ -48,12 +49,14 @@ const props = defineProps({
   externalPorts: { type: Array, default: () => [] },
   portsRefreshing: { type: Boolean, default: false },
   portsUnavailable: { type: String, default: '' },
+  // Nobody is signed in to GitHub (gh): its issues cannot be read.
+  githubSignedOut: { type: Boolean, default: false },
   // Agent updates running in the background: [{ id, name }]
   agentUpdating: { type: Array, default: () => [] },
   // The browser's pages: [{ id, guestId, label, group, asleep, side }]
   browserPages: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['focus-pane', 'activate-card', 'port-open', 'port-copy', 'port-stop', 'refresh-ports', 'open-agent-updates', 'pages-slept'])
+const emit = defineEmits(['focus-pane', 'activate-card', 'port-open', 'port-copy', 'port-stop', 'refresh-ports', 'open-agent-updates', 'github-sign-in', 'pages-slept'])
 const askConfirm = inject('askConfirm', null)
 const agentUpdatingText = computed(() => {
   const list = props.agentUpdating || []
@@ -418,6 +421,18 @@ defineExpose({ openResources, openPorts })
       >
         <LoaderCircle :size="12" class="sb-muted sb-spin" aria-hidden="true" />
         <span v-if="!iconOnly" class="sb-label">{{ agentUpdatingText }}</span>
+      </button>
+      <button
+        v-if="githubSignedOut"
+        type="button"
+        class="sb-trigger sb-github"
+        data-test="sb-github-sign-in"
+        :title="t('statusBar.githubSignInTitle', 'Tessel cannot see your new issues and pull requests: sign in to GitHub')"
+        data-status-bar-context-menu-exempt
+        @click="emit('github-sign-in')"
+      >
+        <CircleAlert :size="12" aria-hidden="true" />
+        <span class="sb-label">{{ t('statusBar.githubSignIn', 'Sign in to GitHub') }}</span>
       </button>
       <!-- Keep computer awake -->
       <button

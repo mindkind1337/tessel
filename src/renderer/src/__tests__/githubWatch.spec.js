@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createGithubWatch, WATCH_EVERY_MS, WATCH_IDLE_MS } from '../githubWatch'
+import { createGithubWatch, WATCH_ASKED_MS, WATCH_EVERY_MS, WATCH_IDLE_MS, WATCH_SIGNED_OUT_MS } from '../githubWatch'
 import GitHubDialog from '../components/GitHubDialog.vue'
 
 const item = (number, extra = {}) => ({ kind: 'issues', number, title: `Issue ${number}`, url: `https://github.com/o/p/issues/${number}`, author: 'octo', createdAt: `2026-12-${number}`, ...extra })
-function setup(store = {}) {
+function setup(store = {}, account = null) {
   const storage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v) }
   const s = { time: 0, on: true, open: [{ wsId: 'w1', cwd: 'A' }], answers: { A: { ok: true, followed: true, repo: 'o/p', items: [item(11)] } } }
   const read = vi.fn(async (cwd) => s.answers[cwd])
   const announce = vi.fn()
-  const watch = createGithubWatch({ projects: () => s.open, read, announce, enabled: () => s.on, storage, now: () => s.time })
+  const watch = createGithubWatch({ projects: () => s.open, read, account, announce, enabled: () => s.on, storage, now: () => s.time })
   return { s, read, announce, watch, store }
 }
 const numbers = (watch) => watch.state.fresh.map((i) => i.number)
@@ -48,6 +48,44 @@ describe('new issues and pull requests', () => {
     s.open = []
     await watch.check()
     expect(numbers(watch)).toEqual([])
+  })
+  it('opening the menu reads at once, not twice in a row, and says a failure', async () => {
+    const { s, read, watch } = setup()
+    s.answers.A.items = []
+    await watch.check()
+    expect(watch.state).toMatchObject({ followed: true, failed: false, checking: false })
+    s.answers.A = { ...s.answers.A, items: [item(12)] }
+    await watch.check(true)
+    expect(read).toHaveBeenCalledTimes(1)
+    s.time = WATCH_ASKED_MS
+    const asked = watch.check(true)
+    expect(watch.state.checking).toBe(true)
+    await asked
+    expect(watch.state.checking).toBe(false)
+    expect(numbers(watch)).toEqual([12])
+    s.time *= 2
+    s.answers.A = { ok: false }
+    await watch.check(true)
+    expect(watch.state).toMatchObject({ followed: true, failed: true })
+    expect(numbers(watch)).toEqual([12])
+  })
+  it("the whole account: closed projects too, said by repository, an open project's own copy first", async () => {
+    let answer = { ok: true, followed: true, login: 'me', items: [item(11, { repo: 'o/p' }), item(20, { repo: 'o/far', url: 'https://github.com/o/far/issues/20' })] }
+    const { s, watch, announce } = setup({}, async () => answer)
+    await watch.check()
+    expect(watch.state.login).toBe('me')
+    expect(numbers(watch)).toEqual([20, 11])
+    expect(announce.mock.calls.map(([repo, items]) => [repo, items.length])).toEqual([['o/p', 1], ['o/far', 1]])
+    expect(watch.find(item(11).url).wsId).toBe('w1')
+    expect(watch.state.fresh.map((i) => i.wsId)).toEqual([null, 'w1'])
+    s.time = WATCH_EVERY_MS
+    answer = { ok: true, followed: false, signedOut: true }
+    await watch.check()
+    expect(watch.state).toMatchObject({ signedOut: true, login: '' })
+    s.time += WATCH_SIGNED_OUT_MS
+    answer = { ok: true, followed: true, login: 'me', items: [] }
+    await watch.check()
+    expect(watch.state).toMatchObject({ signedOut: false, login: 'me' })
   })
   it('a repository not followed is asked rarely; off, nothing is read', async () => {
     const { s, read, watch } = setup()

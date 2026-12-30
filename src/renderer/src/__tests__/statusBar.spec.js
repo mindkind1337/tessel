@@ -256,6 +256,17 @@ describe('Resource Manager keeps up on its own', () => {
   })
 })
 
+describe('signed out of GitHub', () => {
+  it('says so and asks for the sign-in; nothing otherwise', async () => {
+    const w = mountBar()
+    expect(w.find('[data-test="sb-github-sign-in"]').exists()).toBe(false)
+    await w.setProps({ githubSignedOut: true })
+    await w.get('[data-test="sb-github-sign-in"]').trigger('click')
+    expect(w.emitted('github-sign-in')).toHaveLength(1)
+    w.unmount()
+  })
+})
+
 describe('resources table: headings over their values', () => {
   it("the heading row spaces its columns like the rows and keeps the list's scrollbar room", async () => {
     const { readFileSync } = await import('node:fs')

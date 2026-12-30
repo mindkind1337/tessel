@@ -296,16 +296,40 @@ function openGitHub(task = null) {
   githubTaskContext.value = task?.worktree ? { cwd: task.worktree.path, base: task.worktree.baseBranch || '' } : null
   githubOpen.value = true
 }
-// New issues and pull requests of the open projects (githubWatch.js).
+// New issues and pull requests of your GitHub account (githubWatch.js).
 const githubWatch = createGithubWatch({
   projects: () => workspaces.value.filter((w) => w.cwd && !w.remote && !w.liveShare).map((w) => ({ wsId: w.id, cwd: w.cwd })),
   read: (cwd) => (window.shellApi.github?.watch ? window.shellApi.github.watch({ cwd }) : null),
+  account: window.shellApi.github?.watchAccount ? () => window.shellApi.github.watchAccount() : null,
   enabled: () => settings.githubWatch !== false,
   announce: announceGithub
 })
 const githubFresh = computed(() => githubWatch.state.fresh)
-function openGitHubItem(item) {
-  if (!wsById(item.wsId)) return openExternalUrl(item.url)
+// The Issues menu's line when it lists nothing new.
+const githubState = computed(() => {
+  const { checking, failed, followed, login, signedOut, missing } = githubWatch.state
+  if (checking) return t('app.github.checking', 'Checking GitHub…')
+  if (signedOut) return t('app.github.signedOut', 'Not signed in to GitHub')
+  if (missing) return t('app.github.missing', 'GitHub CLI (gh) is not installed')
+  if (failed) return t('app.github.failed', 'GitHub did not answer')
+  if (login) return t('app.github.noneFor', 'Nothing new on GitHub · {{login}}', { login })
+  return followed ? t('app.github.none', 'Nothing new on GitHub') : ''
+})
+// gh's own sign-in, in a new pane: a code to copy, then the browser. Without
+// gh: Settings > Developer tools installs it.
+function signInGitHub() {
+  closeMenus()
+  if (githubWatch.state.missing) return openSettingsAt('devtools')
+  runFromSettings({ label: t('app.github.signIn', 'Sign in to GitHub'), command: 'gh auth login --hostname github.com --web' })
+}
+function openGitHubItem(found) {
+  const item = githubWatch.find(found.url) || found
+  if (!wsById(item.wsId)) {
+    // Not a project open on this computer: its page on GitHub.
+    closeMenus()
+    githubWatch.seen(item.url)
+    return openExternalUrl(item.url)
+  }
   openGitHub({ wsId: item.wsId })
   githubItem.value = { kind: item.kind, number: item.number, title: item.title }
 }
@@ -1609,6 +1633,10 @@ watch(
 
 const initError = ref('')
 const openMenu = ref(null) // toolbar dropdown: 'layout' | 'agents' | 'issues' | 'more' (a narrow window)
+// Looking at the issues asks GitHub now, not at the next turn.
+watch(openMenu, (menu) => {
+  if (menu === 'issues' || menu === 'more') githubWatch.check(true)
+})
 
 // --- The toolbar's room (toolbarFit.js): measured whenever it or its two
 // groups change size (a chip comes, the window narrows). The groups are
@@ -15935,6 +15963,8 @@ onBeforeUnmount(() => {
               <button class="toolbar-menu-item" role="menuitem" data-test="github-seen" @click="githubWatch.seen(githubFresh.map((item) => item.url))">{{ t('app.github.markSeen', 'Mark all as seen') }}</button>
               <div class="menu-sep"></div>
             </template>
+            <div v-else-if="githubState" class="menu-label" role="status" data-test="github-state">{{ githubState }}</div>
+            <button v-if="githubWatch.state.signedOut || githubWatch.state.missing" class="toolbar-menu-item" role="menuitem" data-test="github-sign-in" @click="signInGitHub">{{ githubWatch.state.missing ? t('app.github.install', 'Install it…') : t('app.github.signIn', 'Sign in to GitHub') }}</button>
             <button class="toolbar-menu-item" role="menuitem" @click="openGitHub()">{{ t('app.toolbar.githubIssues', 'GitHub issues and PRs') }}</button>
             <button class="toolbar-menu-item" role="menuitem" @click="openLinear">{{ t('app.toolbar.linearIssues', 'Linear issues') }}</button>
           </div>
@@ -16116,6 +16146,8 @@ onBeforeUnmount(() => {
               <button class="toolbar-menu-item" role="menuitem" @click="githubWatch.seen(githubFresh.map((item) => item.url))">{{ t('app.github.markSeen', 'Mark all as seen') }}</button>
               <div class="menu-sep"></div>
             </template>
+            <div v-else-if="githubState" class="menu-label" role="status" data-test="github-state">{{ githubState }}</div>
+            <button v-if="githubWatch.state.signedOut || githubWatch.state.missing" class="toolbar-menu-item" role="menuitem" data-test="github-sign-in" @click="signInGitHub">{{ githubWatch.state.missing ? t('app.github.install', 'Install it…') : t('app.github.signIn', 'Sign in to GitHub') }}</button>
             <button class="toolbar-menu-item" role="menuitem" @click="menuAction(() => openLiveShare())">
               <span class="menu-item-name">{{ t('liveShare.toolbar.label', 'Live Share') }}</span>
             </button>
@@ -16385,6 +16417,8 @@ onBeforeUnmount(() => {
       :ports-refreshing="portScanner.state.refreshing"
       :ports-unavailable="portScanner.state.unavailableReason"
       :agent-updating="agentUpdatingNow"
+      :github-signed-out="githubWatch.state.signedOut"
+      @github-sign-in="signInGitHub"
       :browser-pages="statusBrowserPages"
       @pages-slept="onPagesSlept"
       @open-agent-updates="openSettingsAt('agents')"

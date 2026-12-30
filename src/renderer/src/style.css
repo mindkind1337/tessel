@@ -13352,6 +13352,12 @@ body:has(.settings-page) > .orca-menu {
   background: color-mix(in srgb, var(--surface-3) 70%, transparent);
 }
 
+/* Signed out of GitHub: something to do, unlike the quiet indicators. */
+.sb-github {
+  gap: 4px;
+  color: var(--warn);
+}
+
 .sb-awake {
   gap: 4px;
 }

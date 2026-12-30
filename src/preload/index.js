@@ -335,6 +335,7 @@ const api = {
     chooseRepo: (q) => ipcRenderer.invoke('github:chooseRepo', q),
     list: (q) => ipcRenderer.invoke('github:list', q),
     watch: (q) => ipcRenderer.invoke('github:watch', q),
+    watchAccount: () => ipcRenderer.invoke('github:watchAccount', {}),
     detail: (q) => ipcRenderer.invoke('github:detail', q),
     createIssue: (q) => ipcRenderer.invoke('github:createIssue', q),
     createPr: (q) => ipcRenderer.invoke('github:createPr', q),
