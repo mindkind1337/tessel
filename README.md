@@ -687,7 +687,9 @@ like VS Code Live Share:
   too), to watch what is behind it and still read its terminals: only the backgrounds
   fade, the text and the top bar stay as they are. Unpinned, the window is opaque again.
   Windows only makes a window see-through when it is created: after the first pin, Tessel
-  asks to restart once (its terminals keep running) and stays opaque until then. Also while pinned,
+  asks to restart once (its terminals keep running) and stays opaque until then. A see-through
+  window still takes Windows' snap layouts (drag it to the top of the screen, or Win+arrows).
+  Also while pinned,
   **Clicks through Tessel** (the arrow beside the slider) sends every click to the
   window underneath, except on Tessel's top bar, its menus and its dialogs (an open
   search or menu closes with a click beside it, as usual); the bar is where it is turned
