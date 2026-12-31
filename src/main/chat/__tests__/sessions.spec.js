@@ -5,6 +5,7 @@ import fs from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { createChatSessions, teamTurnText, teamMessageText, LIMITS } from '../sessions'
+import { quoteLines } from '../../../shared/tesselDelivery'
 import { createAgentStateStore } from '../../agentStateStore'
 import { guardIpc } from '../../ipcGuard'
 import { createFrameState, normalizeFrame } from '../claudeFrames'
@@ -1796,7 +1797,7 @@ describe('team messages over IPC', () => {
     expect(r).toEqual({ ok: true, ids: ['ok1', 'long'] })
     const text = adapters[0].send.mock.calls[0][0].text
     expect(text).toContain('hello')
-    expect(text).toContain(teamMessageText(long))
+    expect(text).toContain(quoteLines(teamMessageText(long)))
     expect(teamMessageText(long)).toMatch(/message cut by Tessel: 500 more characters/)
     expect(teamMessageText('short')).toBe('short')
     // Nothing usable at all: refused.

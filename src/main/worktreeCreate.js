@@ -1,5 +1,6 @@
 // Optional initialization of a newly created worktree. Never return file
 // contents or process output: environment files and setup logs may be secrets.
+import { windowsPowerShell } from './windowsPrograms'
 import fs from 'fs'
 import { execFile, spawn } from 'child_process'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
@@ -416,7 +417,7 @@ export async function setupWorktree(path, baseCommit, run, execute = runWorktree
     if (!stat.isFile() || stat.isSymbolicLink() || !inside(root, fs.realpathSync(hook)))
       throw new Error('Unsafe hook') // i18n-ignore internal, caught and replaced
     const executed = await execute(
-      process.platform === 'win32' ? 'powershell.exe' : 'pwsh',
+      process.platform === 'win32' ? windowsPowerShell() : 'pwsh',
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', hook],
       { cwd: root, timeout: 60000, maxBuffer: 256 * 1024 }
     )

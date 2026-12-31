@@ -146,7 +146,7 @@ export async function projectStatus({ root, ignored = false } = {}) {
   // The repository's own settings that run programs stay off until trusted.
   const safety = await localGitArgs(top)
   return new Promise((done) => {
-    const args = ['-C', top, ...safety, 'status', '--porcelain=v1', '-z', '--untracked-files=all']
+    const args = ['-C', top, ...safety, 'status', '--ignore-submodules=dirty', '--porcelain=v1', '-z', '--untracked-files=all']
     if (ignored) args.push('--ignored=matching')
     // GIT_OPTIONAL_LOCKS=0 (as VS Code runs it): status never rewrites the
     // index, whose change the project's watch would report as a new change.

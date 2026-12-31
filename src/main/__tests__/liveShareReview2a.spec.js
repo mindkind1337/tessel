@@ -167,7 +167,9 @@ describe('H2: a guest’s git runs nothing of the repository’s', () => {
     const pairs = []
     for (let i = 0; i < guest.length; i += 2) if (guest[i] === '-c') pairs.push(guest[i + 1])
     expect(pairs).toEqual(expect.arrayContaining(['credential.helper=', 'merge.ours.driver=', 'merge.union2.driver=']))
-    expect(mergeDriverArgs('merge.x.driver\ncmd\0merge.y=z.driver\ncmd\0filter.a.clean\nc\0')).toEqual(['-c', 'merge.x.driver='])
+    expect(mergeDriverArgs('merge.x.driver\ncmd\0')).toEqual(['-c', 'merge.x.driver='])
+    // A name with "=" cannot be turned off with -c: git is refused.
+    expect(mergeDriverArgs('merge.x.driver\ncmd\0merge.y=z.driver\ncmd\0')[0]).toMatch(/^--config-env=tessel\.refused=/)
   })
 
   it('protects the hook managers’ configs and the hooks folder', async () => {

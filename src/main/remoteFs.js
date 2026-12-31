@@ -30,7 +30,7 @@ import { createRemoteSession, sessionArgs, remotePathArg, rawArg, RC, DEFAULT_TI
 import { createScm } from './sourceControl'
 import { looksBinary, MAX_EDIT_BYTES, MAX_HEAD_BYTES } from './editorFiles'
 import { cleanEnv } from './cleanEnv'
-import { RISKY_CONFIG_ARGS, GUEST_FIXED_ARGS, parseRisky, hookEntries, neutralize, gitTrust } from './gitSafety'
+import { GUEST_FIXED_ARGS, UNREADABLE, readRiskyConfig, skipNested, hookEntries, neutralize, gitTrust } from './gitSafety'
 import { codexDayHint } from './remoteAgent/codexDayHint'
 import { docRows, parseRemoteDocs } from './projectDocs'
 import { parseRemotePath, remoteRoot, relativeTo, childPath, isRemotePath } from '../shared/remotePath'
@@ -1170,20 +1170,25 @@ export function createRemoteFs({
         if (res.rc === RC.MISSING) return { missing: true }
         if (res.rc !== 0 || !lines[0] || !lines[1]) return { error: rcText(res, t('main.scm.statusFailed', 'Git status failed.')) }
         loc.root.real = lines[0]
-        const cfg = await call(loc.hostId, '__t_gitin', [arg(loc.root.path), arg(lines[1]), ...RISKY_CONFIG_ARGS], { cap: 256 * 1024, op: 'status', retry: true, ...bg })
-        if (cfg.error) return { error: cfg.error }
+        let cfgError = null
+        const config = await readRiskyConfig(async (args) => {
+          const r = await call(loc.hostId, '__t_gitin', [arg(loc.root.path), arg(lines[1]), ...args], { cap: 256 * 1024, op: 'status', retry: true, ...bg })
+          if (r.error) cfgError = r.error
+          return r.error || r.truncated || r.rc === RC.PIPE ? { failed: true } : { code: r.rc, stdout: r.rc === 0 ? r.out.toString('utf8') : '' }
+        })
+        if (cfgError) return { error: cfgError }
         // Its runnable hooks ($GIT_DIR/hooks, not the *.sample ones) count too.
         const hooks = await call(loc.hostId, '__t_hooks', [arg(loc.root.path), arg(lines[1])], { cap: 64 * 1024, op: 'status', retry: true, ...bg })
         if (hooks.error) return { error: hooks.error }
-        // Exit 1: none of them set. Unreadable: everything they could be stays off.
         const risky = [
-          ...(cfg.rc === 0 ? parseRisky(cfg.out.toString('utf8')) : []),
+          ...(config || []),
           ...(hooks.rc === 0 ? hookEntries(hooks.out.toString('utf8').split('\0')) : [])
         ]
         let gitArgs = []
-        if ((cfg.rc !== 0 && cfg.rc !== 1) || hooks.rc !== 0) {
-          gitArgs = neutralize([], { hooksDir: NO_HOOKS })
-        } else if (risky.length) {
+        if (!config) gitArgs = UNREADABLE
+        // Its hooks could not be listed: none runs.
+        else if (hooks.rc !== 0) gitArgs = neutralize(risky, { hooksDir: NO_HOOKS })
+        else if (risky.length) {
           const trusted = await trust().decide(`${loc.hostId}:${lines[1]}`, risky, { name: lines[1], where: hostLabel(loc.hostId) })
           if (!trusted) gitArgs = neutralize(risky, { hooksDir: NO_HOOKS })
         }
@@ -1384,7 +1389,7 @@ ${!!q.ignored}`, () => projectStatusNow(q))
     // inside it as untracked too: explorerStatus.js), never every file in it:
     // on a huge tree the full list ran out of time and held the host's
     // session. The Changes tab still lists every file (sourceControl.js).
-    const args = ['status', '--porcelain=v1', '-z', '--untracked-files=normal', ...(ignored ? ['--ignored=matching'] : [])]
+    const args = ['status', '--ignore-submodules=dirty', '--porcelain=v1', '-z', '--untracked-files=normal', ...(ignored ? ['--ignored=matching'] : [])]
     // How long it took is said (ms): the Files panel asks less often for a
     // big project, and backs off after one that ran out of time.
     const t0 = now()
@@ -2399,7 +2404,7 @@ ${q.root}`, () => sparseInfoNow(q))
       // A command that changes the repository: the cache is behind it until
       // the daemon re-reads (statusText waits for that).
       if (!READ_ONLY_GIT.has(args[0] === 'commit' ? 'commit' : args[0])) hostExplorer.noteWrite(top.hostId, top.real)
-      let list = args
+      let list = skipNested(args)
       let upload = null
       // A commit message goes in through stdin (base64), never as an argument.
       if (args[0] === 'commit' && args[1] === '-m') {

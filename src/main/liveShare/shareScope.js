@@ -134,6 +134,9 @@ const PROTECTED_FOLDERS = new Set([
   // Muse Code: its project skills, plugins, workflows and memory (.agents,
   // which Codex and others read too) and its worktrees (.muse).
   '.agents',
+  // Antigravity's rules, and Cline's when they are a folder.
+  '.agent',
+  '.clinerules',
   '.muse',
   '.crush',
   '.roo',
@@ -207,7 +210,9 @@ const PROTECTED_FILES = new Set([
   'vercel.json',
   // An agent's instructions.
   'claude.md',
+  'claude.local.md',
   'agents.md',
+  'agents.override.md',
   'gemini.md',
   '.cursorrules',
   '.windsurfrules',

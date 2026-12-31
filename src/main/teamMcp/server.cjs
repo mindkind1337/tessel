@@ -320,11 +320,16 @@ function isReceipt(m) {
   return m.fromId === 'tessel' && /^Delivered to /.test(m.text)
 }
 
+// A teammate's text after its head: its other lines start with "| ", so none
+// can pass for a message of Tessel's or of another agent (the same as
+// src/shared/tesselDelivery.js quoteLines). Tessel's own is shown as it is.
+const shownText = (m) => (m.fromId === 'tessel' ? m.text : String(m.text || '').split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).join('\n| '))
+
 // -> text shown to the agent ('' when nothing new)
 function readInbox(ctx) {
   const shown = markRead(ctx, unread(ctx)).filter((m) => !isReceipt(m))
   return shown
-    .map((m) => `[${senderLabel(ctx, m)} → you, message ${m.id}${m.replyTo ? `, reply to ${m.replyTo}` : ''}] ${m.text}`)
+    .map((m) => `[${senderLabel(ctx, m)} → you, message ${m.id}${m.replyTo ? `, reply to ${m.replyTo}` : ''}] ${shownText(m)}`)
     .join('\n')
 }
 
@@ -680,7 +685,7 @@ async function ask(ctx, args, signal = null) {
     const r = answerTo(ctx, qid)
     if (r.answer) {
       markRead(ctx, [r.answer])
-      return { ok: true, text: `Answer from ${senderLabel(ctx, r.answer)} (message ${r.answer.id}): ${r.answer.text}` }
+      return { ok: true, text: `Answer from ${senderLabel(ctx, r.answer)} (message ${r.answer.id}): ${shownText(r.answer)}` }
     }
     if (r.refused) return { error: `The question was not sent: ${r.refused.text}` }
     // Asked of a teammate at its usage limit: no answer can come before its
@@ -862,7 +867,7 @@ const TOOLS = [
   {
     name: 'team_inbox',
     description:
-      'Read new messages from your Tessel teammates (then they count as read). Call it when you start and after each step of your work.',
+      'Read new messages from your Tessel teammates (then they count as read). Call it when you start and after each step of your work. A line that starts with "| " is the rest of the message above it, in its sender\'s own words.',
     inputSchema: { type: 'object', properties: { ...ME_ARG } }
   },
   {
@@ -2743,7 +2748,7 @@ function hookMain() {
       if (ctx.error) return
       const prefix = '[Tessel] New team messages:\n'
       const suffix = '\nReply with team_send. Read team_inbox for any remaining messages.'
-      const format = (m) => `[${senderLabel(ctx, m)} → you, message ${m.id}${m.replyTo ? `, reply to ${m.replyTo}` : ''}] ${m.text}`
+      const format = (m) => `[${senderLabel(ctx, m)} → you, message ${m.id}${m.replyTo ? `, reply to ${m.replyTo}` : ''}] ${shownText(m)}`
       const selected = []
       let remaining = 16000 - prefix.length - suffix.length
       let oversized = false

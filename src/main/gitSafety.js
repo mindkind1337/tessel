@@ -6,7 +6,9 @@
 // ext:: remote URLs and protocol.ext.allow (run by push / pull / fetch),
 // gpg.program / gpg.ssh.program / gpg.x509.program (run to check a signed
 // commit, which log.showSignature makes git log and git show do by
-// themselves).
+// themselves), credential helpers written as a command, core.askPass,
+// core.gitProxy, merge.<x>.driver, diff.external, remote.<x>.vcs,
+// submodule.<x>.update = !command...
 // Until a repository is trusted, git also runs with no hooks at all and
 // protocol.ext.allow=never. A folder copied from
 // elsewhere (a tarball, a shared drive, a server) can bring them, and Tessel
@@ -15,9 +17,9 @@
 // So:
 // - every git call Tessel makes turns core.fsmonitor and log.showSignature
 //   off (SAFE_ARGS: reading a commit never checks its signature);
-// - before the first git call on a repository, its local config is read
-//   (git config --local --includes); when it sets any of the above, the user
-//   is asked once whether to trust it (the answer is kept per repository and
+// - before the first git call on a repository, its config is read
+//   (readRiskyConfig(): its files, not the user's own); when it sets any of
+//   the above, the user is asked once whether to trust it (the answer is kept per repository and
 //   per the exact settings: a change asks again). Until trusted, git runs
 //   with those settings overridden to nothing (neutralize()).
 // The user's own global settings (git-lfs and the like) are not the
@@ -38,11 +40,58 @@ import { dirname, join, resolve } from 'path'
 import { run } from './agentTools'
 
 export const SAFE_ARGS = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false']
-export const RISKY_PATTERN = '^(core\\.fsmonitor|core\\.hookspath|core\\.sshcommand|protocol\\.ext\\.allow|log\\.showsignature|gpg\\.(.+\\.)?program|remote\\..+\\.(url|pushurl|uploadpack|receivepack)|filter\\..+\\.(clean|smudge|process)|diff\\..+\\.(textconv|command))$'
+export const RISKY_PATTERN = '^(core\\.fsmonitor|core\\.hookspath|core\\.sshcommand|protocol\\.ext\\.allow|log\\.showsignature|gpg\\.(.+\\.)?program|remote\\..+\\.(url|pushurl|uploadpack|receivepack|vcs)|credential\\.(.+\\.)?helper|core\\.askpass|core\\.gitproxy|core\\.alternaterefscommand|gpg\\.ssh\\.defaultkeycommand|protocol\\.allow|merge\\..+\\.driver|diff\\.external|submodule\\..+\\.update|filter\\..+\\.(clean|smudge|process)|diff\\..+\\.(textconv|command))$'
 const RISKY_RE = new RegExp(RISKY_PATTERN, 'i')
-// The git arguments that list them (the repository's own config file and
-// what it includes).
-export const RISKY_CONFIG_ARGS = ['config', '--local', '--includes', '-z', '--get-regexp', RISKY_PATTERN]
+// The git arguments that list them, with where each comes from: the
+// repository's config file, its config.worktree (which --local does not
+// show), and what they include.
+export const RISKY_CONFIG_ARGS = ['config', '--show-scope', '--includes', '-z', '--get-regexp', RISKY_PATTERN]
+// A git older than 2.26 has no --show-scope: each file asked for by its name.
+const OLD_CONFIG_ARGS = (which) => ['config', which, '--includes', '-z', '--get-regexp', RISKY_PATTERN]
+const USAGE = 129 // git's exit code for an option it does not know
+// The user's own settings, and those Tessel gives on the command line.
+const TRUSTED_SCOPES = new Set(['system', 'global', 'command'])
+// "scope\0key\nvalue\0"... -> "key\nvalue\0"... of the repository's own.
+export function ownConfig(out) {
+  const recs = String(out || '').split('\0')
+  let own = ''
+  for (let i = 0; i + 1 < recs.length; i += 2) if (!TRUSTED_SCOPES.has(recs[i])) own += `${recs[i + 1]}\0`
+  return own
+}
+// The risky settings a repository carries. git(args) -> { code, stdout,
+// failed } (failed: it gave no exit code: out of time, too much output).
+// -> the list, or null when they could not be read: never "none".
+export async function readRiskyConfig(git) {
+  const none = (r) => !r.failed && r.code === 1
+  const res = await git(RISKY_CONFIG_ARGS)
+  if (res.failed) return null
+  if (res.code === 0) return parseRisky(ownConfig(res.stdout))
+  if (none(res)) return []
+  if (res.code !== USAGE) return null
+  const local = await git(OLD_CONFIG_ARGS('--local'))
+  if (local.failed || (local.code !== 0 && !none(local))) return null
+  const tree = await git(OLD_CONFIG_ARGS('--worktree'))
+  if (tree.failed) return null
+  // Refused: a git without config.worktree, or a repository not using it.
+  return [...(local.code === 0 ? parseRisky(local.stdout) : []), ...(tree.code === 0 ? parseRisky(tree.stdout) : [])]
+}
+// Makes git stop before it does anything: it is told to read a setting from
+// an environment variable that does not exist (an older git does not know the
+// option, and stops too). For a repository whose settings cannot be read, or
+// cannot be turned off.
+export const refuseGit = (why) => [`--config-env=tessel.refused=TESSEL_${why}`]
+export const UNREADABLE = refuseGit('COULD_NOT_READ_THE_GIT_SETTINGS')
+const NOT_SAFE = refuseGit('CANNOT_TURN_OFF_A_GIT_SETTING_NAMED_WITH_AN_EQUALS_SIGN')
+
+// git status and git diff look inside the repositories kept in this one
+// (submodules), and run the filters THEIR config sets: nobody was asked about
+// those. A submodule at another commit still shows; its own unsaved changes
+// do not.
+export function skipNested(args) {
+  if (args[0] !== 'status' && args[0] !== 'diff') return args
+  if (args.some((a) => String(a).startsWith('--ignore-submodules'))) return args
+  return [args[0], '--ignore-submodules=dirty', ...args.slice(1)]
+}
 const MAX_STORED = 2000
 
 // `git config -z --get-regexp` ("key\nvalue\0"...) -> [{ key, value }] of
@@ -59,7 +108,12 @@ export function parseRisky(out) {
     if (!value.trim()) continue
     // A remote's URL runs something only through the ext:: transport.
     if (/^remote\..+\.(url|pushurl)$/i.test(key) && !/^\s*ext::/i.test(value)) continue
-    if (/^protocol\.ext\.allow$/i.test(key) && /^never$/i.test(value.trim())) continue
+    if (/^protocol\.(ext\.)?allow$/i.test(key) && /^never$/i.test(value.trim())) continue
+    // A helper named by one word is one of git's own programs ("store",
+    // "manager"); a command or a path is the repository's.
+    if (/^credential\..*helper$/i.test(key) && /^[a-z0-9-]+$/i.test(value.trim())) continue
+    // "checkout", "rebase"...: only "!command" runs something.
+    if (/^submodule\..+\.update$/i.test(key) && !/^\s*!/.test(value)) continue
     list.push({ key, value })
   }
   return list
@@ -112,6 +166,11 @@ export function neutralize(list, { hooksDir } = {}) {
   const add = (k, v) => {
     if (seen.has(k)) return
     seen.add(k)
+    // -c ends the name at its first "=": [filter "a=b"] would stay on.
+    if (k.includes('=')) {
+      if (!out.includes(NOT_SAFE[0])) out.push(...NOT_SAFE)
+      return
+    }
     out.push('-c', `${k}=${v}`)
   }
   add('core.hooksPath', hooksDir || '/nonexistent-tessel-no-hooks')
@@ -137,6 +196,19 @@ export function neutralize(list, { hooksDir } = {}) {
     else if ((m = /^gpg\.(.+)\.program$/i.exec(key))) add(`gpg.${m[1]}.program`, '')
     else if ((m = /^remote\.(.+)\.uploadpack$/i.exec(key))) add(`remote.${m[1]}.uploadpack`, 'git-upload-pack')
     else if ((m = /^remote\.(.+)\.receivepack$/i.exec(key))) add(`remote.${m[1]}.receivepack`, 'git-receive-pack')
+    else if ((m = /^remote\.(.+)\.vcs$/i.exec(key))) add(`remote.${m[1]}.vcs`, '')
+    else if ((m = /^credential\.(?:(.+)\.)?helper$/i.exec(key))) {
+      // Empty: every helper named before it is forgotten.
+      add('credential.helper', '')
+      if (m[1]) add(`credential.${m[1]}.helper`, '')
+    } else if (k === 'core.askpass') add('core.askPass', '')
+    // The first core.gitProxy wins, so it cannot be replaced: no git:// then.
+    else if (k === 'core.gitproxy') add('protocol.git.allow', 'never')
+    else if (k === 'core.alternaterefscommand') add('core.alternateRefsCommand', '')
+    else if (k === 'gpg.ssh.defaultkeycommand') add('gpg.ssh.defaultKeyCommand', '')
+    else if (k === 'diff.external') add('diff.external', '')
+    else if ((m = /^merge\.(.+)\.driver$/i.exec(key))) add(`merge.${m[1]}.driver`, '')
+    else if ((m = /^submodule\.(.+)\.update$/i.exec(key))) add(`submodule.${m[1]}.update`, 'none')
   }
   return out
 }
@@ -238,19 +310,18 @@ export function localGitArgs(top, { ask = true, hooksDir } = {}) {
   return localInflight.get(flight)
 }
 async function readLocalGitArgs(top, key, { ask, hooksDir }) {
-  const [res, common] = await Promise.all([
-    run('git', ['-C', top, ...RISKY_CONFIG_ARGS], { timeout: 10000 }),
-    run('git', ['-C', top, 'rev-parse', '--git-common-dir'], { timeout: 10000 })
+  const [config, common] = await Promise.all([
+    readRiskyConfig((args) => run('git', ['-C', top, ...args], { timeout: 20000 })),
+    run('git', ['-C', top, 'rev-parse', '--git-common-dir'], { timeout: 20000 })
   ])
-  // Exit 1: none set. Anything else (unreadable): everything off.
-  const unreadable = !res.ok && res.code !== 1
+  // Not read: git does not run there at all, and it is read again next time.
+  if (!config) return [...SAFE_ARGS, ...UNREADABLE]
   const risky = [
-    ...(res.ok ? parseRisky(res.stdout) : []),
+    ...config,
     ...(common.ok && common.stdout.trim() ? localHooks(resolve(top, common.stdout.trim())) : [])
   ]
   let args
-  if (unreadable) args = neutralize([], { hooksDir })
-  else if (!risky.length) args = [...SAFE_ARGS]
+  if (!risky.length) args = [...SAFE_ARGS]
   else {
     const trusted = await gitTrust().decide(key, risky, { name: top, where: '', mayAsk: ask })
     args = trusted ? [...SAFE_ARGS] : neutralize(risky, { hooksDir })
@@ -284,7 +355,7 @@ export function emptyHooksDir() {
 // reads (system, user, the repository's and what it includes), and the merge
 // drivers (a merge runs them).
 const MERGE_DRIVER_RE = /^merge\.(.+)\.driver$/i
-export const GUEST_CONFIG_ARGS = ['config', '--includes', '-z', '--get-regexp', `${RISKY_PATTERN}|^merge\\..+\\.driver$`]
+export const GUEST_CONFIG_ARGS = ['config', '--includes', '-z', '--get-regexp', RISKY_PATTERN]
 // What a guest's git always gets beyond them (credential.helper empty: no
 // helper at all).
 export const GUEST_FIXED_ARGS = ['-c', 'log.showSignature=false', '-c', 'gpg.program=gpg', '-c', 'gpg.ssh.program=ssh-keygen', '-c', 'gpg.x509.program=gpgsm', '-c', 'gpg.openpgp.program=gpg', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', '-c', 'diff.external=', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'core.alternateRefsCommand=', '-c', 'core.sshCommand=ssh', '-c', 'credential.helper=', '-c', 'submodule.recurse=false']
@@ -294,6 +365,7 @@ export function mergeDriverArgs(out) {
   for (const rec of String(out || '').split('\0')) {
     const key = (rec.includes('\n') ? rec.slice(0, rec.indexOf('\n')) : rec).trim()
     const m = MERGE_DRIVER_RE.exec(key)
+    if (m && m[1].includes('=')) return NOT_SAFE
     // eslint-disable-next-line no-control-regex -- control characters are what it refuses
     if (m && !/[\u0000-\u001f=]/.test(m[1])) names.add(m[1])
   }
@@ -305,6 +377,7 @@ export async function guestGitArgs(top) {
   const hit = guestCache.get(key)
   if (hit && Date.now() - hit.at < LOCAL_TTL_MS) return hit.args
   const res = await run('git', ['-C', top, ...GUEST_CONFIG_ARGS], { timeout: 10000 })
+  if (!res.ok && (res.failed || res.code !== 1)) return [...SAFE_ARGS, ...UNREADABLE]
   const risky = res.ok ? parseRisky(res.stdout) : []
   // Every hook off whatever the config says (also a hooksPath it sets).
   const args = [...neutralize(risky, { hooksDir: emptyHooksDir() }), ...GUEST_FIXED_ARGS, ...(res.ok ? mergeDriverArgs(res.stdout) : [])]

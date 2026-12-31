@@ -27,7 +27,7 @@ import { workspaceViews, viewKey, gridKey, groupGridKey, hasPaneGroups, paneGrou
 import { isNearGrid, tileTree, withoutLeaves, savedGridModes, gridModeFields } from './paneGrid'
 import { createPortScanner, browserUrlForPort, addressForPort } from './portScanner'
 import { allowedBrowserUrl, BLANK_URL, displayUrl } from '../../shared/browserUrl'
-import { channelHead, leadHead, reviewRequest, teammateHead } from '../../shared/tesselDelivery'
+import { channelHead, leadHead, reviewRequest, teammateHead, quoteLines } from '../../shared/tesselDelivery'
 import { notePanes } from './paneSessionTrail'
 import { notePaneHosts } from './paneHosts'
 import LaunchMenu from './components/LaunchMenu.vue'
@@ -10497,7 +10497,7 @@ function runMemberMessage(team, from, req) {
     if (limits[l.id]) {
       logMessage(l.id, 'skipped', req.text, meta)
       skipped.push(paneLabel(l))
-    } else noticeAgents([l], `${head} ${req.text}`, team.id, meta)
+    } else noticeAgents([l], `${head} ${quoteLines(req.text)}`, team.id, meta)
   }
   return skipped.length ? `Not delivered to ${skipped.join(', ')}: usage limit reached.` : '' // i18n-ignore
 }
@@ -14061,7 +14061,7 @@ async function deliverChannel(team, members, round = teamRound) {
     const from = who[d.fromId]
     return d.fromId === 'tessel'
       ? `[Tessel] ${d.text}`
-      : `${channelHead(from ? paneLabel(from) : 'teammate', team.name, d.id, d.replyTo)} ${d.text}` // i18n-ignore
+      : `${channelHead(from ? paneLabel(from) : 'teammate', team.name, d.id, d.replyTo)} ${quoteLines(d.text)}` // i18n-ignore
   }
   const api = window.shellApi.channel
   const where = { dir, teamId: team.id }

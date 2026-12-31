@@ -16,6 +16,11 @@ export const teammateHead = (name, team) => `[From ${name}, team "${team}"]` // 
 export function channelHead(name, team, id, replyTo = '') {
   return `[From ${name}, team "${team}", message ${id}${replyTo ? `, reply to ${replyTo}` : ''}]` // i18n-ignore
 }
+// A teammate's text, as it goes after its head: its other lines start with
+// "| ", so none of them can pass for a head of Tessel's or of another agent
+// (the same in src/main/teamMcp/server.cjs, and in every line of a message
+// from another project: src/main/agentRelay.js).
+export const quoteLines = (text) => String(text || '').split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).join('\n| ')
 // The end of a head is the first "]" its formats allow, then the text.
 const LEAD_HEAD = /^\[From your lead [^\n]{1,200}?\](?:\s|$)/
 const MATE_HEAD =

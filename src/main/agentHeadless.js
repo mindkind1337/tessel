@@ -5,6 +5,7 @@
 // is too long for a command line), the agent runs read-only, the answer is
 // read from stdout. The program is found on the fresh PATH and started
 // directly with an argument array: no shell reads the arguments.
+import { windowsPowerShell } from './windowsPrograms'
 import fs from 'fs'
 import os from 'os'
 import { dirname } from 'path'
@@ -32,7 +33,7 @@ export async function resolveProgram(exe) {
     "$n = Get-Command -CommandType Application -Name 'node' -ErrorAction SilentlyContinue | Select-Object -First 1",
     'ConvertTo-Json -Compress @{ app = [string]$c.Source; node = [string]$n.Source; path = $env:Path }'
   ].join('; ')
-  const res = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], { timeout: 20000 })
+  const res = await run(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', probe], { timeout: 20000 })
   let found = null
   try {
     found = JSON.parse(res.stdout.trim())

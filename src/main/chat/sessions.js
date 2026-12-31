@@ -42,7 +42,7 @@ import { t } from '../i18n.js'
 import { approvalPreview } from '../../shared/chatApproval.js'
 import { holdOfError } from '../../shared/claudeSubscription.js'
 import { cleanSender, senderTag } from '../../shared/senderIdentity.js'
-import { TEAM_TURN_HEAD } from '../../shared/tesselDelivery.js'
+import { TEAM_TURN_HEAD, quoteLines } from '../../shared/tesselDelivery.js'
 import { validOpencodeModel } from './opencodeChat.js'
 import { isRemotePath, parseRemotePath, remoteRoot } from '../../shared/remotePath.js'
 import { cleanRemoteEnv, killRemoteChild } from './remoteProcess.js'
@@ -133,7 +133,7 @@ function fromLabel(from, max = 60) {
 // "[from Ada · Claude Code · Opus 5.5 high]" when Tessel recorded who sent
 // it (src/shared/senderIdentity.js), else "[from Ada]".
 export function teamTurnText(messages) {
-  const parts = messages.map((m) => `[from ${m.sender ? fromLabel(senderTag(m.sender) || m.from, 120) : fromLabel(m.from)}] ${m.text}`)
+  const parts = messages.map((m) => `[from ${m.sender ? fromLabel(senderTag(m.sender) || m.from, 120) : fromLabel(m.from)}] ${quoteLines(m.text)}`)
   // Its head is shared (src/shared/tesselDelivery.js): the Conversations tab
   // knows such a turn in the agent's own file as Tessel's, not yours.
   return `${TEAM_TURN_HEAD}\n\n${parts.join('\n\n')}`

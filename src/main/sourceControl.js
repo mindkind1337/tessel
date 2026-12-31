@@ -13,7 +13,7 @@ import fs from 'fs'
 import { resolve, relative, isAbsolute, join, sep } from 'path'
 import { run } from './agentTools'
 import { cleanEnv } from './cleanEnv'
-import { localGitArgs, inGuestGit } from './gitSafety'
+import { localGitArgs, inGuestGit, skipNested } from './gitSafety'
 import { t } from './i18n'
 import { isForeignShare } from '../shared/commitRoots'
 
@@ -38,7 +38,7 @@ function gitEnv() {
 // The repository's own settings that run programs (core.fsmonitor, filters,
 // textconv...) stay off until the user trusts it (gitSafety.js).
 const git = async (top, args, opts = {}) =>
-  run('git', ['-C', top, ...(await localGitArgs(top)), '-c', 'core.quotepath=off', ...args], {
+  run('git', ['-C', top, ...(await localGitArgs(top)), '-c', 'core.quotepath=off', ...skipNested(args)], {
     timeout: 30000,
     env: gitEnv(),
     maxBuffer: 32 * 1024 * 1024,

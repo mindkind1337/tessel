@@ -8,6 +8,7 @@
 import { join, dirname, basename, resolve, relative, isAbsolute } from 'path'
 import fs from 'fs'
 import { run } from './agentTools'
+import { localGitArgs, skipNested } from './gitSafety'
 import { cleanEnv } from './cleanEnv'
 import { t } from './i18n'
 import { createLeftoverStore, leftoverRefusal, removeLeftover, unlinkFolderLinks } from './worktreeLeftover'
@@ -27,7 +28,11 @@ export const ANY_BRANCH_RE = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock(?:\/|$))(?!.
 export const REF_RE = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/
 const MAX_DIFF = 600 * 1024
 
-const git = (cwd, args, opts) => run('git', ['-C', cwd, ...args], { timeout: 30000, ...opts })
+// The project's own hooks and filters run only once it is trusted. Its task
+// copies share its settings and its hooks, so the answer is the project's
+// (repo: its top folder), never asked again for each copy.
+const gitAt = async (repo, cwd, args, opts) => run('git', ['-C', cwd, ...(await localGitArgs(resolve(repo))), ...args], { timeout: 30000, ...opts })
+const git = (repo, args, opts) => gitAt(repo, repo, skipNested(args), opts)
 
 function samePath(a, b) {
   const x = resolve(a)
@@ -45,7 +50,7 @@ export function setLeftoverStore(store) {
 // { root, path, branch, target } from the renderer -> checked values, or an error.
 async function check({ root, path, branch, target } = {}) {
   if (typeof root !== 'string' || !root || !fs.existsSync(root)) return { error: t('main.review.noProject', 'The project folder is missing.') }
-  const top = await git(root, ['rev-parse', '--show-toplevel'])
+  const top = await run('git', ['-C', root, 'rev-parse', '--show-toplevel'], { timeout: 30000 })
   if (!top.ok) return { error: t('main.review.notGit', 'The project folder is not a git repository.') }
   const repo = top.stdout.trim()
   if (typeof branch !== 'string' || !ANY_BRANCH_RE.test(branch)) return { error: t('main.review.notTaskBranch', 'Not a task branch.') }
@@ -128,7 +133,7 @@ export async function reviewInfo(args) {
 
   let uncommitted = []
   if (c.path && c.listed && fs.existsSync(c.path)) {
-    const st = await git(c.path, ['status', '--porcelain=v1', '--untracked-files=all'])
+    const st = await gitAt(c.repo, c.path, ['status', '--porcelain=v1', '--untracked-files=all'])
     if (st.ok) uncommitted = parseStatusPaths(st.stdout)
   }
   const dirty = new Set(parseStatusPaths(rootStatus.stdout))
@@ -216,18 +221,18 @@ export async function reviewCommit(args = {}) {
     .trim()
     .slice(0, 2000)
   if (!message) return { ok: false, error: t('main.review.noMessage', 'Write a commit message.') }
-  const status = await git(c.path, ['status', '--porcelain'])
+  const status = await gitAt(c.repo, c.path, ['status', '--porcelain'])
   if (!status.ok) return { ok: false, error: t('main.review.readCopy', 'Could not read the copy.') }
   if (!status.stdout.trim()) return { ok: false, error: t('main.review.nothingToCommit', 'Nothing to commit: everything is committed.') }
-  const add = await git(c.path, ['add', '-A'])
+  const add = await gitAt(c.repo, c.path, ['add', '-A'])
   if (!add.ok) return { ok: false, error: (add.stderr || t('main.review.gitFailed', '{{command}} failed', { command: 'git add' })).trim().split(/\r?\n/)[0] }
-  const res = await git(c.path, ['commit', '-m', message])
+  const res = await gitAt(c.repo, c.path, ['commit', '-m', message])
   if (!res.ok) {
     if (/tell me who you are|unable to auto-detect email/i.test(res.stderr))
       return { ok: false, error: t('main.review.noGitNameCommit', 'Git does not know your name yet (Tools > Git > Set name & email), then commit again.') }
     return { ok: false, error: (res.stdout + res.stderr).trim().split(/\r?\n/).slice(-2).join(' ') || t('main.review.gitFailed', '{{command}} failed', { command: 'git commit' }) }
   }
-  const sha = await git(c.path, ['rev-parse', 'HEAD'])
+  const sha = await gitAt(c.repo, c.path, ['rev-parse', 'HEAD'])
   return { ok: true, sha: sha.stdout.trim() }
 }
 
@@ -319,7 +324,7 @@ export async function reviewRemove(args = {}) {
     // Git keeps a copy with changes unless forced: checked first, so nothing
     // in it changes when it stays (below, its links are unlinked).
     if (!args.force) {
-      const st = await git(c.path, ['status', '--porcelain', '--ignore-submodules=none'])
+      const st = await gitAt(c.repo, c.path, ['status', '--porcelain', '--ignore-submodules=none'])
       if (!st.ok) return { ok: false, error: t('main.review.readCopy', 'Could not read the copy.') }
       if (st.stdout.trim()) return { ok: false, error: t('main.review.copyNotClean', 'The copy has modified or untracked files: nothing was deleted.') }
     }

@@ -2,6 +2,8 @@
 // own copy of the repo on its own branch) and MCP server management for Claude
 // Code and Codex. The pure helpers are exported for unit tests.
 import { execFile, spawn } from 'child_process'
+import { localGitArgs } from './gitSafety'
+import { windowsPowerShell } from './windowsPrograms'
 import { cleanEnv } from './cleanEnv'
 import { execFileOff } from './spawnOffThread'
 import {
@@ -13,7 +15,7 @@ import {
   removeJsonAgentServer,
   secretNames
 } from './jsonAgents'
-import path, { join, dirname, basename } from 'path'
+import path, { join, dirname, basename, resolve } from 'path'
 import os from 'os'
 import fs from 'fs'
 import { readJson } from './fileRead'
@@ -194,7 +196,9 @@ export function run(file, args, opts = {}) {
           code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
           stdout: clean(stdout || ''),
           stderr: clean(stderr || ''),
-          error: err ? err.message : null
+          error: err ? err.message : null,
+          // It gave no exit code: out of time, too much output, not started.
+          ...(err && typeof err.code !== 'number' ? { failed: true } : {})
         })
       }
     )
@@ -213,8 +217,7 @@ export function shimTarget(cmdText, dir, nodePath, exists = fs.existsSync) {
   if (ps) {
     const script = join(dir, ps[1])
     if (!exists(script)) return null
-    const shell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    return { file: shell, pre: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] }
+    return { file: windowsPowerShell(), pre: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] }
   }
   const m = /"%~?dp0%?\\?([^"%]+)"\s*%\*/i.exec(String(cmdText || ''))
   if (!m) return null
@@ -245,7 +248,7 @@ async function runAgentCli(exe, args, cwd) {
   if (process.platform !== 'win32') return run(exe, args, { cwd })
   const dir = cwd && fs.existsSync(cwd) ? cwd : os.homedir()
   if (scriptsBlocked === null) {
-    const res = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)'], {
+    const res = await run(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', '[string](Get-ExecutionPolicy)'], {
       timeout: 20000
     })
     scriptsBlocked = res.ok && /^(Restricted|AllSigned)$/i.test(res.stdout.trim())
@@ -259,7 +262,7 @@ async function runAgentCli(exe, args, cwd) {
     'exit $LASTEXITCODE'
   ].join('; ')
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+  return run(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
     cwd: dir,
     timeout: 90000
   })
@@ -274,7 +277,7 @@ async function runDirect(exe, args, cwd) {
     "$n = Get-Command -CommandType Application -Name 'node' -ErrorAction SilentlyContinue | Select-Object -First 1",
     'ConvertTo-Json -Compress @{ app = [string]$c.Source; node = [string]$n.Source; path = $env:Path }'
   ].join('; ')
-  const res = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], { timeout: 20000 })
+  const res = await run(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', probe], { timeout: 20000 })
   let found = null
   try {
     found = JSON.parse(res.stdout.trim())
@@ -461,7 +464,9 @@ export async function createWorktree(cwd, label, options = {}) {
   // Long paths on (Windows): a deep checkout can be created, and later
   // deleted by git itself with the same option (review.js). After Orca's
   // worktree creation (MIT, Copyright (c) 2026 Lovecast Inc.).
-  const res = await run('git', ['-C', info.root, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, wtPath, selected.commit])
+  // The repository's own hooks and filters: only once it is trusted.
+  const safety = await localGitArgs(resolve(info.root))
+  const res = await run('git', ['-C', info.root, ...safety, '-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, wtPath, selected.commit])
   if (!res.ok) return { ok: false, error: cliError(res, 'git worktree add failed') }
   const result = { ok: true, path: wtPath, branch, baseBranch: selected.branch, baseCommit: selected.commit, baseKind: selected.kind, root: info.root }
   if (options.copyEnv === true) result.copyEnvResult = await copyWorktreeEnv(info.root, wtPath, run)

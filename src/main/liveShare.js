@@ -1555,7 +1555,7 @@ export function registerLiveShare({
   const MAX_ACTIONS = 50
   let actions = []
   let nextAction = 1
-  const INSTRUCTION_FILES = /(^|\/)(claude|agents|gemini|codex)\.md$/i
+  const INSTRUCTION_FILES = /(^|\/)((claude(\.local)?|agents(\.override)?|gemini|codex|qwen|grok|copilot-instructions)\.md|\.(cursor|windsurf|cline)rules|\.(agent|clinerules|cursor\/rules|claude\/rules)\/.+)$/i
   function noteAction(guest, req) {
     const a = req.args && typeof req.args === 'object' ? req.args : {}
     const kind = ACTION_KINDS[req.op]

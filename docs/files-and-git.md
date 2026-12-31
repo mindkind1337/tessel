@@ -4,7 +4,7 @@
 
 The file explorer, the editor, Source Control and GitHub.
 
-**On this page:** [Files, editor and Source Control](#files-editor-and-source-control) · [New issues and pull requests are said](#new-issues-and-pull-requests-are-said) · [Drag and drop in the file explorer](#drag-and-drop-in-the-file-explorer) · [Files the editor shows in their own view](#files-the-editor-shows-in-their-own-view) · [HTML preview like a real website](#html-preview-like-a-real-website)
+**On this page:** [Files, editor and Source Control](#files-editor-and-source-control) · [New issues and pull requests are said](#new-issues-and-pull-requests-are-said) · [Drag and drop in the file explorer](#drag-and-drop-in-the-file-explorer) · [Files the editor shows in their own view](#files-the-editor-shows-in-their-own-view) · [HTML preview like a real website](#html-preview-like-a-real-website) · [Folders that come from elsewhere](#folders-that-come-from-elsewhere)
 
 ## Files, editor and Source Control
 
@@ -70,3 +70,12 @@ served root checks trust again. Static HTML and Markdown previews do not automat
 contact Windows network shares; a document opened on a share can load images from that same
 share. Raw HTML inside Markdown cannot load external media or use inline styles to fetch
 resources.
+
+## Folders that come from elsewhere
+
+A folder copied from someone else can carry git settings that run programs. Tessel asks
+once before it lets git run them, and keeps them off until you say yes, in the Files and
+Changes panels as in the review of a task. If it cannot read a project's git settings, it
+runs no git there and says so. In a project that holds other repositories (submodules), a
+submodule at another commit shows as changed; unsaved changes inside it do not: open that
+folder as a project to see them.
