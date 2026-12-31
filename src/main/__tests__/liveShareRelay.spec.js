@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 const ID = 'rl-0123456789ab'
-const FROM = { id: 'pane-g1', name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab' }
+const FROM = { id: 'pane-g1', name: 'Einstein', agent: 'Claude Code', project: 'Shop' }
 
 describe('what crosses is checked field by field (shareRelay.js)', () => {
   it('a guest\u2019s message: a pane, an id, bounded text, plain names; anything else is refused', () => {
@@ -156,9 +156,9 @@ describe('registerLiveShare: agents write to each other across a share', () => {
     const req = await windowAnswers(host)
     await expect(sending).resolves.toEqual({ ok: true })
     // The host's own pane id, the guest's name, the agent's words; never the guest's pane id.
-    expect(req).toMatchObject({ action: 'relay', id: 'pane-1', project: 'ws-1', text: 'Hello from the guest', from: { name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab' }, guest: expect.objectContaining({ name: expect.stringContaining('Alex') }) })
+    expect(req).toMatchObject({ action: 'relay', id: 'pane-1', project: 'ws-1', text: 'Hello from the guest', from: { name: 'Einstein', agent: 'Claude Code', project: 'Shop' }, guest: expect.objectContaining({ name: expect.stringContaining('Alex') }) })
     expect(isRelayPeer(req.peer)).toBe(true)
-    expect(host.got).toEqual([['pane-1', { id: ID, from: req.peer, fromName: 'Einstein', fromAgent: 'Claude Code', fromProject: 'FiveMLab', fromWhere: 'Live Share guest Alex Tessel', text: 'Hello from the guest', replyTo: undefined }]])
+    expect(host.got).toEqual([['pane-1', { id: ID, from: req.peer, fromName: 'Einstein', fromAgent: 'Claude Code', fromProject: 'Shop', fromWhere: 'Live Share guest Alex Tessel', text: 'Hello from the guest', replyTo: undefined }]])
     expect(guest.got).toEqual([])
   })
 

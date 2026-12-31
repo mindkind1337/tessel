@@ -347,6 +347,38 @@ describe('clone from URL', () => {
     w.unmount()
   })
 
+  it('a cancelled clone that ends late leaves the progress of the next one', async () => {
+    const listeners = new Set()
+    const ends = []
+    window.shellApi.addProject.onCloneProgress = (cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    }
+    window.shellApi.addProject.clone = () => new Promise((resolve) => ends.push(resolve))
+    const w = mountDialog()
+    const start = async (n) => {
+      await w.find('[data-test="ap-clone"]').trigger('click')
+      await flushPromises()
+      await w.find('[data-test="clone-url"]').setValue('https://github.com/user/app.git')
+      await w.find('[data-test="clone-go"]').trigger('click')
+      await vi.waitFor(() => expect(ends).toHaveLength(n))
+    }
+    await start(1)
+    await w.find('[data-test="ap-back"]').trigger('click')
+    expect(listeners.size).toBe(0)
+    await start(2)
+    ends[0]({ ok: false, aborted: true })
+    await flushPromises()
+    expect(listeners.size).toBe(1)
+    for (const cb of listeners) cb({ phase: 'Receiving objects', percent: 45 })
+    await nextTick()
+    expect(w.find('[data-test="clone-progress"]').text()).toContain('45%')
+    ends[1]({ ok: true, path: 'C:\\projects\\app', name: 'app' })
+    await flushPromises()
+    expect(listeners.size).toBe(0)
+    w.unmount()
+  })
+
   it('the folder button picks the parent folder', async () => {
     pickResult = 'D:\\src'
     const w = mountDialog()

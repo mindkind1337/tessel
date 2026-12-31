@@ -162,6 +162,7 @@
       "testTimeout": "Le test de connexion a expiré.",
       "testExit": "ssh s'est terminé avec le code {{code}}.",
       "sshFailed": "ssh n'a pas pu se connecter (code de sortie 255). Voir son terminal pour les détails.",
+      "sshEnded": "ssh s'est terminé avec le code de sortie 255 : la connexion a échoué ou a été coupée, ou la session sur l'hôte s'est terminée avec ce code. Voir son terminal pour les détails.",
       "launchCancelled": "Le terminal a été fermé avant le démarrage de ssh."
     },
     "agentUpdate": {

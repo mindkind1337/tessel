@@ -120,21 +120,21 @@ function load({ tree, activeId, settings = {}, paneGroups = null } = {}) {
       fnSource('function showActive(ws, id) {') +
       fnSource('function focusPane(paneId) {') +
       fnSource('async function openBackgroundAgentPane(') +
-      '\nthis.api = { paneViews, showViewTab, newPaneGroup, showPaneGroup, renamePaneGroup, movePaneToGroup, removePaneGroup, paneGroupTargets, paneGroupName, paneGroupList, groupStrip, addFirstPane, emptyGridShown, splitLeaf, closeLeaf, movePane, buildGrid, focusPane, openBackgroundAgentPane, replaceNode }',
+      '\nthis.api = { paneViews, showViewTab, newPaneGroup, showPaneGroup, renamePaneGroup, movePaneToGroup, removePaneGroup, askRemovePaneGroup, paneGroupTargets, paneGroupName, paneGroupList, groupStrip, addFirstPane, emptyGridShown, splitLeaf, closeLeaf, movePane, buildGrid, focusPane, openBackgroundAgentPane, replaceNode }',
     ctx
   )
-  workspaces.value.push(reactive({ id: 'ws1', name: 'FiveMLab', cwd: null, remote: { hostId: 'ssh-1', path: '/home/x' }, tree, activeId, paneGroups }))
+  workspaces.value.push(reactive({ id: 'ws1', name: 'Shop', cwd: null, remote: { hostId: 'ssh-1', path: '/home/x' }, tree, activeId, paneGroups }))
   const ws = workspaces.value[0]
   const view = () => ctx.api.paneViews.value[ws.id].find((v) => v.active)
   return { api: ctx.api, ctx, ws, view }
 }
 const four = () => row(leaf('a'), leaf('b'), leaf('c'), leaf('d'))
-// a, b in the first group; c, d in "Luna".
+// a, b in the first group; c, d in "Docs".
 async function two(extra) {
   const env = load({ tree: four(), activeId: 'a', ...extra })
   env.api.newPaneGroup(env.ws, 'c')
   const id = env.ws.paneGroups.list[0].id
-  env.api.renamePaneGroup(env.ws, id, 'Luna')
+  env.api.renamePaneGroup(env.ws, id, 'Docs')
   env.api.movePaneToGroup('d', id)
   await nextTick()
   return { ...env, id }
@@ -158,7 +158,7 @@ describe('groups of panes', () => {
     expect(view().others.map((o) => ids(o.node))).toEqual([['c', 'd']])
     expect(ids(ws.tree).sort()).toEqual(['a', 'b', 'c', 'd'])
     expect(ctx.window.shellApi.killPty).not.toHaveBeenCalled()
-    expect(api.paneGroupName(ws, ws.tree && api.paneViews.value.ws1[0].others[0].node.children[0])).toBe('Luna')
+    expect(api.paneGroupName(ws, ws.tree && api.paneViews.value.ws1[0].others[0].node.children[0])).toBe('Docs')
     expect(api.paneGroupTargets('a').list.map((g) => g.id)).toEqual([id])
   })
 
@@ -250,6 +250,21 @@ describe('groups of panes', () => {
     expect(ctx.window.shellApi.killPty).not.toHaveBeenCalled()
   })
 
+  it('the × of a group asks first: Cancel leaves it, yes removes it', async () => {
+    const { api, ws, ctx, id } = await two()
+    ctx.askConfirm = vi.fn(async () => false)
+    await api.askRemovePaneGroup(ws, id)
+    expect(ctx.askConfirm.mock.calls[0][0].title).toContain('Docs')
+    expect(ws.paneGroups.list).toHaveLength(1)
+    ctx.askConfirm = vi.fn(async () => true)
+    await api.askRemovePaneGroup(ws, id)
+    expect(ws.paneGroups).toBe(null)
+    expect(ids(ws.tree).sort()).toEqual(['a', 'b', 'c', 'd'])
+    // Gone meanwhile, or the first one: nothing to ask.
+    await api.askRemovePaneGroup(ws, id)
+    expect(ctx.askConfirm).toHaveBeenCalledTimes(1)
+  })
+
   it('an empty group on screen removed: back on a pane', async () => {
     const { api, ws, view } = load({ tree: four(), activeId: 'a' })
     api.newPaneGroup(ws)
@@ -332,12 +347,12 @@ describe('groups of panes', () => {
 
 describe('saved and synced', () => {
   it('names are kept, anything odd is left out', () => {
-    expect(paneViews.savedPaneGroups({ main: 'A', list: [{ id: 'g-1', name: 'Luna' }, { id: '../x', name: 'no' }, { id: 'g-1', name: 'twice' }, null], shown: 'g-1' })).toEqual({ main: 'A', list: [{ id: 'g-1', name: 'Luna' }], shown: 'g-1' })
+    expect(paneViews.savedPaneGroups({ main: 'A', list: [{ id: 'g-1', name: 'Docs' }, { id: '../x', name: 'no' }, { id: 'g-1', name: 'twice' }, null], shown: 'g-1' })).toEqual({ main: 'A', list: [{ id: 'g-1', name: 'Docs' }], shown: 'g-1' })
     expect(paneViews.savedPaneGroups({ list: [] })).toBe(null)
     expect(paneViews.savedPaneGroups('x')).toBe(null)
   })
   it('a copy of the layout carries them', () => {
-    const groups = { main: '', list: [{ id: 'g-1', name: 'Luna' }], shown: '' }
+    const groups = { main: '', list: [{ id: 'g-1', name: 'Docs' }], shown: '' }
     const out = rebuildLayout({ version: 2, workspaces: [{ id: 'ws-1', name: 'p', cwd: null, paneGroups: groups, tree: { type: 'leaf', id: 'pane-1', kind: 'shell', paneGroup: 'g-1' } }] })
     expect(out.workspaces[0].paneGroups).toEqual(groups)
     expect(out.workspaces[0].tree.paneGroup).toBe('g-1')
@@ -370,10 +385,10 @@ describe('on screen', () => {
 
   it('the tabs: one per group, a dot when one out of sight waits, + and rename', async () => {
     const ctx = { paneGroupEdit: ref(null), newPaneGroup: vi.fn(), renamePaneGroup: vi.fn(), removePaneGroup: vi.fn(), editPaneGroup: vi.fn() }
-    const groups = { wsId: 'ws1', shown: '', full: false, list: [{ id: '', name: 'FiveMLab', count: 2, waiting: 0, working: 1 }, { id: 'g-1', name: 'Luna', count: 3, waiting: 1, working: 0 }] }
+    const groups = { wsId: 'ws1', shown: '', full: false, list: [{ id: '', name: 'Shop', count: 2, waiting: 0, working: 1 }, { id: 'g-1', name: 'Docs', count: 3, waiting: 1, working: 0 }] }
     const w = mount(ViewTabs, { props: { groups, leaves: [{ id: 'web', kind: 'browser', title: 'Page' }] }, global: { provide: { panelCtx: ctx } } })
     const tabs = w.findAll('[data-test="view-tab"]')
-    expect(tabs.map((x) => x.find('.view-tab-label').text())).toEqual(['FiveMLab', 'Luna', 'Page'])
+    expect(tabs.map((x) => x.find('.view-tab-label').text())).toEqual(['Shop', 'Docs', 'Page'])
     expect(tabs.map((x) => x.classes('active'))).toEqual([true, false, false])
     expect(w.findAll('[data-test="group-state"]')).toHaveLength(1)
     expect(tabs[1].find('.view-tab-state.waiting').exists()).toBe(true)
@@ -387,14 +402,14 @@ describe('on screen', () => {
     ctx.paneGroupEdit.value = { wsId: 'ws1', id: 'g-1' }
     await nextTick()
     const input = w.find('[data-test="group-name"]')
-    expect(input.element.value).toBe('Luna')
-    await input.setValue('Lune et Félix')
+    expect(input.element.value).toBe('Docs')
+    await input.setValue('Docs and tests')
     // An agent's state changes meanwhile: what is typed stays.
     await w.setProps({ groups: { ...groups, list: groups.list.map((g) => ({ ...g, waiting: g.waiting + 1 })) } })
-    expect(input.element.value).toBe('Lune et Félix')
+    expect(input.element.value).toBe('Docs and tests')
     await input.trigger('keydown', { key: 'Enter' })
     await input.trigger('blur')
-    expect(ctx.renamePaneGroup.mock.calls).toEqual([['ws1', 'g-1', 'Lune et Félix']])
+    expect(ctx.renamePaneGroup.mock.calls).toEqual([['ws1', 'g-1', 'Docs and tests']])
     w.unmount()
   })
 

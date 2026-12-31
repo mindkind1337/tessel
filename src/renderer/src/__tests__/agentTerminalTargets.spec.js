@@ -549,7 +549,7 @@ describe('agent terminals: placed in the grid', () => {
     function guestSide({ guest = { joined: true, speaks: true, type: true }, shared = false } = {}) {
       const caller = mk('pane-ada', 'Ada')
       const local = mk('pane-fibo', 'Fibonacci')
-      const mine = { id: 'w1', name: 'FiveMLab', cwd: 'C:\\f', tree: { type: 'split', children: [caller, local] } }
+      const mine = { id: 'w1', name: 'Shop', cwd: 'C:\\f', tree: { type: 'split', children: [caller, local] } }
       const theirs = { id: 'w-ls', name: 'MyGTA6Hub — cedri', liveShare: { session: 1, host: 'cedri', project: 'ws-h', projectName: 'MyGTA6Hub' }, tree: { type: 'split', children: [hostPane('pane-ls1-19', 'Fibonacci'), hostPane('pane-ls1-20', 'bash', 'shell'), hostPane('pane-ls1-21', 'Gauss')] } }
       const { deps } = setup()
       return createAgentTerminalTargets({ ...deps, workspaces: () => [mine, theirs], projectShared: () => shared, liveRelay: { guest: () => guest, peers: () => [] }, liveAgentName: (id) => (id === 'codex' ? 'Codex CLI' : id) })
@@ -558,7 +558,7 @@ describe('agent terminals: placed in the grid', () => {
       const t = guestSide()
       const { agents } = await t.handle({ agent: 'pane-ada', op: 'relayList' })
       expect(agents).toEqual([
-        { id: 'pane-fibo', name: 'Fibonacci', agent: 'Claude Code', project: 'FiveMLab', where: 'this computer', sameTeam: false },
+        { id: 'pane-fibo', name: 'Fibonacci', agent: 'Claude Code', project: 'Shop', where: 'this computer', sameTeam: false },
         { id: 'pane-ls1-19', name: 'Fibonacci', agent: 'Codex CLI', project: 'MyGTA6Hub', where: 'Live Share, shared by cedri b', sameTeam: false },
         { id: 'pane-ls1-21', name: 'Gauss', agent: 'Codex CLI', project: 'MyGTA6Hub', where: 'Live Share, shared by cedri b', sameTeam: false }
       ])
@@ -593,10 +593,10 @@ describe('agent terminals: placed in the grid', () => {
       const sh = { type: 'leaf', id: 'pane-sh', kind: 'shell', paneName: 'sh' }
       const ws = { id: 'w1', name: 'MyGTA6Hub', cwd: 'C:\\h', tree: { type: 'split', children: [ada, old, bare, sh] } }
       const { deps } = setup()
-      const peer = { id: 'lsg-0123456789abcdef0123', guestId: 'g1', hostPane: 'pane-ada', name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', guest: 'jean [x]' }
+      const peer = { id: 'lsg-0123456789abcdef0123', guestId: 'g1', hostPane: 'pane-ada', name: 'Einstein', agent: 'Claude Code', project: 'Shop', guest: 'jean [x]' }
       const t = createAgentTerminalTargets({ ...deps, workspaces: () => [ws], projectShared: () => true, liveRelay: { guest: () => ({}), peers: (id) => (id === 'pane-ada' ? [peer] : []) } })
       const { agents } = await t.handle({ agent: 'pane-ada', op: 'relayList' })
-      expect(agents.find((a) => a.id === peer.id)).toEqual({ id: peer.id, name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', where: 'Live Share guest jean x', sameTeam: false })
+      expect(agents.find((a) => a.id === peer.id)).toEqual({ id: peer.id, name: 'Einstein', agent: 'Claude Code', project: 'Shop', where: 'Live Share guest jean x', sameTeam: false })
       expect(await t.handle({ agent: 'pane-ada', op: 'relayResolve', to: peer.id })).toMatchObject({ shared: true, remote: { kind: 'guest', peer: peer.id } })
       // Another agent of the host's does not see that peer.
       await expect(t.handle({ agent: 'pane-old', op: 'relayResolve', to: peer.id })).rejects.toMatchObject({ code: 'agent_not_found' })

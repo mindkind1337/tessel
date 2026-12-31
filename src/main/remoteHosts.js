@@ -453,8 +453,16 @@ export function createRemoteHosts({
       disconnecting.delete(hostId)
       return notify()
     }
-    // 255: ssh itself failed (could not connect, authentication, host key).
-    if (exitCode === 255 && !disconnecting.has(hostId) && !closedByUser) {
+    // 255: ssh itself failed (could not connect, authentication, host key,
+    // connection lost), or what ran on the host ended with 255: ssh does not
+    // say which. "Connected" is no proof either (sshAskpass.js counts a pane
+    // as connected once ssh has been quiet for a while): both are said then.
+    if (exitCode === 255 && pane.connected && !disconnecting.has(hostId) && !closedByUser) {
+      states.set(hostId, {
+        status: 'error',
+        error: t('main.remote.sshEnded', 'ssh ended with exit code 255: the connection failed or was lost, or the session on the host ended with this code. See its terminal for details.')
+      })
+    } else if (exitCode === 255 && !disconnecting.has(hostId) && !closedByUser) {
       states.set(hostId, {
         status: 'error',
         error: t('main.remote.sshFailed', 'ssh could not connect (exit code 255). See its terminal for details.')

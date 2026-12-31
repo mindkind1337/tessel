@@ -295,6 +295,21 @@ describe('connecting state', () => {
     expect(s.snapshot()[target.id].status).toBe('disconnected')
   })
 
+  it('255 once connected does not claim that ssh could not connect', () => {
+    const s = service()
+    const { target } = s.add({ host: 'srv' })
+    s.paneStarted('pane-1', target.id, { connected: false })
+    s.paneConnected('pane-1')
+    s.paneExited('pane-1', 255)
+    expect(s.snapshot()[target.id]).toMatchObject({ status: 'error', error: expect.stringContaining('the connection failed or was lost, or the session on the host ended') })
+    // Never got through, or asked again since: could not connect.
+    s.paneStarted('pane-2', target.id, { connected: false })
+    s.paneConnected('pane-2')
+    s.paneConnecting('pane-2')
+    s.paneExited('pane-2', 255)
+    expect(s.snapshot()[target.id]).toMatchObject({ status: 'error', error: expect.stringContaining('ssh could not connect') })
+  })
+
   it('ssh asking again after it counted as connected goes back to connecting', () => {
     const s = service()
     const { target } = s.add({ host: 'srv' })

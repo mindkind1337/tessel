@@ -3,7 +3,7 @@
 // git init + first commit); the nested repository scan (bounded, stoppable).
 // Real git runs only on local fixtures in a throwaway folder: nothing is
 // fetched from the network, the user's git config is not read.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -241,6 +241,69 @@ describe('clone service', () => {
     expect(svc.cloneAbort()).toEqual({ ok: true, aborted: false })
   })
 
+  it('cancelled at once, before git started: git never runs, nothing is left', async () => {
+    const calls = []
+    const dest = join(tmp, 'dest-early')
+    const svc = createAddProject({ spawnFn: fakeSpawn(calls, (proc) => proc.emit('close', 0, null)), home: tmp })
+    const running = svc.clone({ url: 'https://example.invalid/early.git', destination: dest })
+    expect(svc.cloneAbort()).toEqual({ ok: true, aborted: true })
+    expect(await running).toMatchObject({ ok: false, aborted: true })
+    expect(calls).toEqual([])
+    expect(fs.existsSync(join(dest, 'early'))).toBe(false)
+    expect(svc.cloneAbort()).toEqual({ ok: true, aborted: false })
+  })
+
+  it('two requests at the same moment: one git, the other is told', async () => {
+    const calls = []
+    const dest = join(tmp, 'dest-two')
+    const svc = createAddProject({ spawnFn: fakeSpawn(calls, (proc) => proc.emit('close', 0, null)), home: tmp })
+    const [a, b] = await Promise.all(['a', 'b'].map((n) => svc.clone({ url: `https://example.invalid/${n}.git`, destination: dest })))
+    expect(a.ok).toBe(true)
+    expect(b).toMatchObject({ ok: false, error: 'A clone is already running.' })
+    expect(calls).toHaveLength(1)
+    // A refused address does not keep the place.
+    expect((await svc.clone({ url: '-x', destination: dest })).code).toBe('url-option')
+    expect((await svc.clone({ url: 'https://example.invalid/c.git', destination: dest })).ok).toBe(true)
+  })
+
+  it('cancelled then asked again for the same folder: the new one waits, and keeps its files', async () => {
+    const calls = []
+    const dest = join(tmp, 'dest-again')
+    const svc = createAddProject({
+      spawnFn: fakeSpawn(calls, (proc, args) => {
+        if (calls.length < 2) return
+        fs.writeFileSync(join(args[args.length - 1], 'README'), 'x')
+        proc.emit('close', 0, null)
+      }),
+      home: tmp
+    })
+    const ask = () => svc.clone({ url: 'https://example.invalid/app.git', destination: dest })
+    const first = ask()
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    svc.cloneAbort()
+    const second = ask()
+    expect(await first).toMatchObject({ aborted: true })
+    expect((await second).ok).toBe(true)
+    expect(fs.existsSync(join(dest, 'app', 'README'))).toBe(true)
+  })
+
+  it('a cancelled git that does not end: the next clone says so instead of waiting for ever', async () => {
+    const calls = []
+    const dest = join(tmp, 'dest-stuck')
+    const spawnFn = fakeSpawn(calls, (proc) => calls.length > 1 && proc.emit('close', 0, null))
+    const svc = createAddProject({ home: tmp, cancelWaitMs: 20, spawnFn: (...a) => Object.assign(spawnFn(...a), { kill: () => {} }) })
+    const ask = () => svc.clone({ url: 'https://example.invalid/app.git', destination: dest })
+    const first = ask()
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    svc.cloneAbort()
+    expect(await ask()).toMatchObject({ ok: false, error: 'A clone is already running.' })
+    expect(await ask()).toMatchObject({ ok: false, error: 'A clone is already running.' })
+    expect(calls).toHaveLength(1)
+    calls[0].proc.emit('close', null, 'SIGTERM')
+    expect(await first).toMatchObject({ aborted: true })
+    expect((await ask()).ok).toBe(true)
+  })
+
   it.runIf(hasGit)('clones a local bare repository for real (no network)', async () => {
     const src = join(tmp, 'src-repo')
     fs.mkdirSync(src)
@@ -302,6 +365,26 @@ describe('create new project', () => {
     } finally {
       fs.rmSync(noId.GIT_CONFIG_GLOBAL, { force: true })
     }
+  })
+
+  it.each(['init', 'commit'])('git %s fails: a file put in the new folder meanwhile stays', async (failing) => {
+    const parent = join(tmp, `projects-${failing}`)
+    const run = (keep) =>
+      createAddProject({
+        home: tmp,
+        execFileFn: (_git, args, options, cb) => {
+          if (args[0] === '--version') return cb(null, 'git version 2.50.0', '')
+          if (args[0] === 'init') fs.mkdirSync(join(options.cwd, '.git'))
+          if (args[0] !== failing) return cb(null, '', '')
+          if (keep) fs.writeFileSync(join(options.cwd, 'keep.txt'), 'mine')
+          cb(new Error('failure'), '', 'failed')
+        }
+      })
+    expect((await run(true).create({ name: 'app', parentPath: parent })).ok).toBe(false)
+    expect(fs.readdirSync(join(parent, 'app'))).toEqual(['keep.txt'])
+    // Nothing of someone else's in it: the folder goes, as before.
+    expect((await run(false).create({ name: 'bare', parentPath: parent })).ok).toBe(false)
+    expect(fs.existsSync(join(parent, 'bare'))).toBe(false)
   })
 
   it('the default parent is ~/tessel/projects', () => {

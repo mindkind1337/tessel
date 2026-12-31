@@ -35,7 +35,8 @@ double-click renames it; move a pane by dropping its header on a group's tab, or
 menu. A dot on a tab says an agent there is working or waits for you.
 
 Panes in the other groups keep running, agents of different groups still write to each
-other, and the groups come back on the next launch. Removing a group closes nothing.
+other, and the groups come back on the next launch. Removing a group (the **×** on
+its tab) asks first and closes nothing: its panes go to the first group.
 
 ## Workspaces and projects
 

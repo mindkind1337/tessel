@@ -209,10 +209,17 @@ async function cleanupTarget(path, claim) {
   await fsp.rm(path, { recursive: true, force: true }).catch(() => {})
 }
 
+// A new project that failed: only what git init made, then the folder if
+// nothing else is in it. A file put there meanwhile stays, with its folder.
+async function undoCreate(target) {
+  await fsp.rm(join(target, '.git'), { recursive: true, force: true }).catch(() => {})
+  await fsp.rmdir(target).catch(() => {})
+}
+
 // --- The service ------------------------------------------------------------------
 // spawnFn/execFileFn: injected in tests. git: the git executable.
-export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git = 'git', send = () => {}, env = () => process.env, home = os.homedir() } = {}) {
-  let activeClone = null // { proc, clonePath, claim, aborted }
+export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git = 'git', send = () => {}, env = () => process.env, home = os.homedir(), cancelWaitMs = 15000 } = {}) {
+  let activeClone = null // { proc (null until git starts), aborted, ended, waitsFor }
   const scans = new Map() // scanId -> AbortController
 
   function runGit(args, cwd, timeout = 60000) {
@@ -237,8 +244,40 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
     return r.ok && r.stdout.trim() === 'true'
   }
 
-  async function clone(input = {}) {
-    if (activeClone) return { ok: false, error: errorText('busy') }
+  // One clone at a time. It is noted before anything is waited for, so a
+  // second request, or a cancel, that comes at once finds it.
+  function clone(input = {}) {
+    const previous = activeClone
+    if (previous && !previous.aborted) return Promise.resolve({ ok: false, error: errorText('busy') })
+    const job = { proc: null, aborted: false, ended: null, waitsFor: previous }
+    activeClone = job
+    const run = (async () => {
+      // A cancelled one first ends and removes its folder: this one may use
+      // the same.
+      if (previous) {
+        let timer
+        const late = new Promise((r) => (timer = setTimeout(() => r(true), cancelWaitMs)))
+        const stuck = await Promise.race([previous.ended, late])
+        clearTimeout(timer)
+        if (stuck && !job.aborted) return { ok: false, error: errorText('busy') }
+        if (stuck) return abortedClone()
+        job.waitsFor = null
+      }
+      return job.aborted ? abortedClone() : runClone(job, input)
+    })()
+    // Given up while the one before still runs: that one keeps the place.
+    const left = () => (job.waitsFor ? job.waitsFor.ended : undefined)
+    job.ended = run.then(left, left)
+    if (previous) void previous.ended.then(() => {
+      if (activeClone === previous) activeClone = null
+    })
+    return run.finally(() => {
+      if (activeClone === job) activeClone = job.waitsFor
+    })
+  }
+  const abortedClone = () => ({ ok: false, aborted: true, error: errorText('aborted') })
+
+  async function runClone(job, input) {
     const checked = validateCloneUrl(input.url)
     if (checked.error) return { ok: false, code: checked.error, error: errorText(checked.error) }
     const derived = deriveClonePath({ url: checked.url, destination: input.destination })
@@ -248,9 +287,16 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
     let claim
     try {
       await fsp.mkdir(destination, { recursive: true })
+      if (job.aborted) return abortedClone()
       claim = await claimTarget(clonePath)
     } catch (err) {
+      if (job.aborted) return abortedClone()
       return { ok: false, error: t('main.project.clone.failed', 'Clone failed: {{error}}', { error: err.message }) }
+    }
+    // Cancelled meanwhile: git never starts.
+    if (job.aborted) {
+      await cleanupTarget(clonePath, claim)
+      return abortedClone()
     }
     return new Promise((done) => {
       let proc
@@ -268,8 +314,7 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
         )
         return
       }
-      const job = { proc, clonePath, claim, aborted: false }
-      activeClone = job
+      job.proc = proc
       let tail = ''
       let settled = false
       if (proc.stderr) {
@@ -282,10 +327,9 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
       const finish = async (code, signal, err) => {
         if (settled) return
         settled = true
-        if (activeClone === job) activeClone = null
         const success = !err && code === 0 && !signal && !job.aborted
         if (!success) await cleanupTarget(clonePath, claim)
-        if (job.aborted) return done({ ok: false, aborted: true, error: errorText('aborted') })
+        if (job.aborted) return done(abortedClone())
         if (err) {
           const why = err.code === 'ENOENT' ? t('main.project.gitMissing', 'Git was not found. Install Git for Windows and try again.') : err.message
           return done({ ok: false, error: t('main.project.clone.failed', 'Clone failed: {{error}}', { error: stripCredentials(why) }) })
@@ -303,7 +347,7 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
     if (!job) return { ok: true, aborted: false }
     job.aborted = true
     try {
-      job.proc.kill()
+      if (job.proc) job.proc.kill()
     } catch {
       // Already gone: its close handler cleans up.
     }
@@ -351,12 +395,12 @@ export function createAddProject({ spawnFn = spawn, execFileFn = execFile, git =
     }
     const init = await runGit(['init'], target)
     if (!init.ok) {
-      if (createdDir) await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
+      if (createdDir) await undoCreate(target)
       return { ok: false, error: t('main.project.create.initFailed', 'Failed to initialize git repository: {{error}}', { error: (init.stderr || init.err?.message || '').trim() }) }
     }
     const commit = await runGit(['commit', '--allow-empty', '-m', 'Initial commit'], target)
     if (!commit.ok) {
-      if (createdDir) await fsp.rm(target, { recursive: true, force: true }).catch(() => {})
+      if (createdDir) await undoCreate(target)
       else await fsp.rm(join(target, '.git'), { recursive: true, force: true }).catch(() => {})
       const msg = `${commit.stderr}\n${commit.err?.message || ''}`
       if (/Please tell me who you are|user\.name|user\.email/i.test(msg))

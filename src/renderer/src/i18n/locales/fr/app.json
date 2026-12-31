@@ -25,7 +25,10 @@
       "dropNew": "Déplacer dans un nouveau groupe",
       "hint": "Double-cliquez pour renommer. Déposez un panneau ici pour le mettre dans ce groupe.",
       "rename": "Nom du groupe",
-      "remove": "Retirer ce groupe (rien n’est fermé : ses panneaux vont dans {{name}})"
+      "remove": "Retirer ce groupe (rien n’est fermé : ses panneaux vont dans {{name}})",
+      "removeTitle": "Retirer le groupe « {{name}} » ?",
+      "removeText": "Rien n’est fermé : ses terminaux et ses agents continuent et vont dans « {{name}} ».",
+      "removeConfirm": "Retirer le groupe"
     },
     "viewTabs": {
       "terminal": "Terminal",

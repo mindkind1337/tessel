@@ -1576,6 +1576,18 @@ function removePaneGroup(ws, id) {
   refitSoon()
   scheduleSave()
 }
+// The × of its tab: asked first.
+async function askRemovePaneGroup(ws, id) {
+  const list = paneGroupList(ws)
+  const group = id && list.find((g) => g.id === id)
+  if (!group) return
+  const ok = await askConfirm({
+    title: t('app.paneGroups.removeTitle', 'Remove the group “{{name}}”?', { name: group.name }),
+    text: t('app.paneGroups.removeText', 'Nothing is closed: its terminals and agents keep running and go to “{{name}}”.', { name: list[0].name }),
+    confirmLabel: t('app.paneGroups.removeConfirm', 'Remove the group')
+  })
+  if (ok === true) removePaneGroup(ws, id)
+}
 // A pane's group for a menu, a list or another agent: its name, '' for none.
 function paneGroupName(ws, leaf) {
   if (!hasPaneGroups(ws) || !leaf || isTabLeaf(leaf) || viewKey(leaf, ws.cwd)) return ''
@@ -4500,7 +4512,7 @@ provide('panelCtx', {
   editPaneGroup: (wsId, id) => (paneGroupEdit.value = { wsId, id }),
   newPaneGroup: (wsId) => newPaneGroup(wsById(wsId)),
   renamePaneGroup: (wsId, id, name) => renamePaneGroup(wsById(wsId), id, name),
-  removePaneGroup: (wsId, id) => removePaneGroup(wsById(wsId), id),
+  removePaneGroup: (wsId, id) => askRemovePaneGroup(wsById(wsId), id),
   canArrangePanes: (id) => canArrangePanes(wsOfLeaf(id), id),
   restartLeaf,
   restartWithPermissions,

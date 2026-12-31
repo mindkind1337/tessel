@@ -395,8 +395,10 @@ async function doClone() {
   cloning.value = true
   cloneError.value = ''
   cloneProgress.value = null
+  // Its own: a cancelled clone that ends late never stops the next one's.
+  let stopProgress = null
   if (a.onCloneProgress)
-    stopCloneProgress = a.onCloneProgress((p) => {
+    stopProgress = stopCloneProgress = a.onCloneProgress((p) => {
       if (my === gen && p && Number.isFinite(p.percent)) cloneProgress.value = { phase: String(p.phase || ''), percent: p.percent }
     })
   let res
@@ -405,9 +407,9 @@ async function doClone() {
   } catch (err) {
     res = { ok: false, error: err && err.message }
   }
-  if (stopCloneProgress) stopCloneProgress()
+  if (my !== gen) return // reset() stopped its progress
+  if (stopProgress) stopProgress()
   stopCloneProgress = null
-  if (my !== gen) return
   cloning.value = false
   if (res && res.ok) emitAdd([{ name: res.name || baseName(res.path), cwd: res.path }], 'clone')
   else if (!(res && res.aborted)) cloneError.value = (res && res.error) || t('project.error.generic', 'Something went wrong.')

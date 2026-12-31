@@ -556,14 +556,14 @@ describe('Live Share in the window, as the host', () => {
     let n = 0
     const write = async (extra = {}) => {
       const request = `r${++n}`
-      t.listeners.onHostRequest({ action: 'relay', request, peer: 'lsg-0123456789abcdef0123', owner: 'lsg-00000000000000000000', id: 'pane-1', project: 'ws-1', guest: { id: 'g1', name: 'Alex' }, from: { name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab' }, text: 'hello', ...extra })
+      t.listeners.onHostRequest({ action: 'relay', request, peer: 'lsg-0123456789abcdef0123', owner: 'lsg-00000000000000000000', id: 'pane-1', project: 'ws-1', guest: { id: 'g1', name: 'Alex' }, from: { name: 'Einstein', agent: 'Claude Code', project: 'Shop' }, text: 'hello', ...extra })
       await flush()
       return t.api.relayDone.mock.calls.find(([r]) => r.request === request)[0]
     }
     expect(await write()).toMatchObject({ ok: true })
     expect(t.deps.askRelay).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guest: 'Alex', text: 'hello', from: expect.objectContaining({ name: 'Einstein' }), leaf: expect.objectContaining({ id: 'pane-1' }) }))
     // Your agent may answer that one; no other pane of yours sees it.
-    expect(t.ls.relayPeers('pane-1')).toEqual([{ id: 'lsg-0123456789abcdef0123', hostPane: 'pane-1', name: 'Einstein', agent: 'Claude Code', project: 'FiveMLab', guest: 'Alex' }])
+    expect(t.ls.relayPeers('pane-1')).toEqual([{ id: 'lsg-0123456789abcdef0123', hostPane: 'pane-1', name: 'Einstein', agent: 'Claude Code', project: 'Shop', guest: 'Alex' }])
     expect(t.ls.relayPeers('pane-2')).toEqual([])
     // "This time" asks again; "these two" no longer does, and says each message.
     answer = { allow: true, remember: 'pane' }
