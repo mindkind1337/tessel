@@ -2,15 +2,20 @@
 
 These apply to every agent that pushes to this repository, whichever tool it runs on.
 
-## Keep the README current
+## Keep the documentation current
 
-Every push that adds, changes or removes something a user can see updates
-`README.md` in the same push, without being asked:
+Every push that adds, changes or removes something a user can see updates the
+documentation in the same push, without being asked:
 
-- Write it in English, in the matching section of **Features**.
+- Write it in English, on the matching page of `docs/` (`docs/README.md` lists them), in the
+  section it belongs to. Say what the user can do, in a few short sentences.
+- `README.md` stays short: introduction, download, first steps and one line per key feature.
+  Change it only when one of those is no longer true, or for a new key feature.
+- Building, testing and releasing go in `CONTRIBUTING.md`; how the code works goes in
+  `docs/architecture.md`.
 - Correct or remove any sentence the change makes false.
-- A bug fix with nothing a user would read about needs no README line.
-- Say in your report that the README was updated.
+- A bug fix with nothing a user would read about needs no line.
+- Say in your report that the documentation was updated.
 
 ## This repository is public: some code is not for it
 

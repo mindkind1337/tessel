@@ -1,0 +1,69 @@
+# Panes and projects
+
+[← All the documentation](README.md)
+
+How to lay out your terminals and agents, and how Tessel keeps your projects.
+
+**On this page:** [Groups of panes](#groups-of-panes) · [Workspaces and projects](#workspaces-and-projects) · [Sleep](#sleep) · [Add a project](#add-a-project) · [Side panel](#side-panel)
+
+- **Real shells in one window**: PowerShell, PowerShell 7, Command Prompt, Git
+  Bash and WSL are found automatically.
+- **Split, drag and arrange**: split right or down, drag dividers, even grid
+  presets (2×2, 3×2, …), drag a pane by its header to any side of another pane
+  or of the whole workspace, maximize one pane.
+- **Hide the task under agents** (the sidebar's options menu): the agent rows
+  show only their names, without the board card's title under each.
+- **Groups of projects**: put projects of the same kind in a group of your own
+  (**Group** in a project's menu): a folding row with the projects under it, to
+  make room in the sidebar. Groups are saved with your settings.
+- **Git branches in the sidebar**: a project's other worktrees are listed under
+  one folded "N other branches" line; an agent can work in its own copy (its
+  own worktree and branch) so two agents never overwrite each other.
+- **Clean up worktrees**: one dialog lists every worktree with its git
+  evidence (clean or dirty, merged or not, last activity); safe ones are ticked.
+- **Drop-down terminal** (``Ctrl+` ``): a terminal over any view that keeps
+  running while hidden.
+- **Crash recovery**: if the window's page crashes, it reloads with the same
+  layout and the same running terminals.
+- **Broadcast**: type once into every pane you pick.
+
+## Groups of panes
+
+Split one project's terminals and agents into groups of your own (one per piece of work,
+say), each a tab above the panes. The **+** after Terminal makes one, a click shows it, a
+double-click renames it; move a pane by dropping its header on a group's tab, or from its
+menu. A dot on a tab says an agent there is working or waits for you.
+
+Panes in the other groups keep running, agents of different groups still write to each
+other, and the groups come back on the next launch. Removing a group closes nothing.
+
+## Workspaces and projects
+
+The left sidebar groups workspaces by project folder; drag projects to put them in your
+order (or Alt+Up / Alt+Down on one), and fold or open them all at once with the button at
+the top of the list. Switching never stops a running shell or agent, and everything (layout,
+panes, conversations, tasks, terminal output) is restored on the next launch.
+
+## Sleep
+
+A pane put to sleep stops its terminal to free memory and keeps its place; opening it wakes
+it (an agent resumes its conversation, a terminal starts again in the same folder under what
+it showed). Put a pane, or every agent and terminal of a workspace, to sleep from its menu
+in the sidebar; idle agents can sleep by themselves (Settings → Agents).
+
+**Start terminals asleep** (Settings → General) brings every agent and terminal back asleep
+at launch, so only the panes you open run.
+
+## Add a project
+
+Browse a folder, clone from a URL, create one, or import every repository in a folder, on
+this computer or on an SSH host (its folder browser shows the whole path and has Refresh). A
+new project opens on a **launcher** instead of a shell: pick an agent, a terminal, a web
+page, or resume one of the project's recent sessions.
+
+## Side panel
+
+Dashboard of agents, agent session history, task history (time, tokens and estimated cost
+per task), files, Source Control and web pages; each tab says when it is loading. In the
+Dashboard, right-click an agent's card to go to its pane, put it to sleep (or wake it), or
+close it.
