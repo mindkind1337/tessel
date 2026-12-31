@@ -743,6 +743,14 @@ const generateTooltip = computed(() => {
   })
 })
 
+// Another project is shown by the time it failed: said in a toast that names
+// its project, never under the one on screen.
+function saidElsewhere(root, message) {
+  if (rootKey(root) === rootKey(repoRoot.value)) return false
+  const name = String(root || '').split(/[\\/]/).filter(Boolean).pop() || ''
+  emit('toast', name ? `${name}: ${message}` : message)
+  return true
+}
 async function commit() {
   const message = commitMessage.value.trim()
   if (!message || isCommitting.value) return false
@@ -763,7 +771,8 @@ async function commit() {
     await afterMutation()
     return true
   }
-  commitError.value = (res && res.error) || t('changes.commit.failed', 'Commit failed.')
+  const failed = (res && res.error) || t('changes.commit.failed', 'Commit failed.')
+  if (!saidElsewhere(root, failed)) commitError.value = failed
   await afterMutation()
   return false
 }
@@ -793,19 +802,22 @@ async function remote(kind) {
   }
   remoteOp.value = kind
   remoteActionError.value = ''
+  const root = repoRoot.value
   let res = null
   try {
-    res = await REMOTE[kind](repoRoot.value)
+    res = await REMOTE[kind](root)
   } catch (err) {
     res = { ok: false, error: err && err.message }
   } finally {
     remoteOp.value = null
   }
-  if (!res || !res.ok)
-    remoteActionError.value = t('changes.git.failedWith', '{{failure}}: {{error}}', {
+  if (!res || !res.ok) {
+    const failed = t('changes.git.failedWith', '{{failure}}: {{error}}', {
       failure: remoteFailure(kind),
       error: (res && res.error) || unknownError()
     })
+    if (!saidElsewhere(root, failed)) remoteActionError.value = failed
+  }
   await afterMutation()
   return !!(res && res.ok)
 }

@@ -831,19 +831,18 @@ function testStdio(cfg, baseEnv, spawnFn) {
       if (done) return
       done = true
       clearTimeout(timer)
-      try {
-        child.kill()
-      } catch {
-        /* already gone */
+      const killIt = () => {
+        try {
+          child.kill()
+        } catch {
+          /* already gone */
+        }
       }
-      if (process.platform === 'win32' && child.pid) {
-        execFile(
-          'taskkill',
-          ['/PID', String(child.pid), '/T', '/F'],
-          { windowsHide: true },
-          () => {}
-        )
-      }
+      // Its whole tree first (npx, then node): once the parent is gone, its
+      // children can no longer be found from it.
+      if (process.platform === 'win32' && child.pid)
+        execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, killIt)
+      else killIt()
       resolve(result)
     }
     // npx may need to download the package the first time.

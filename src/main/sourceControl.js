@@ -617,10 +617,11 @@ export function createScm(b) {
     const l = relList(r.top, paths)
     if (l.error) return { ok: false, error: l.error }
     const head = await git(r.top, ['rev-parse', '--verify', '--quiet', 'HEAD'])
-    // No commit yet: there is nothing to restore from, the files leave the index.
+    // No commit yet: there is nothing to restore from, the files leave the index
+    // (-f: also one edited since it was staged; --cached never touches the file).
     const res = head.ok
       ? await inChunks(r.top, ['restore', '--staged'], l.rels)
-      : await inChunks(r.top, ['rm', '--cached', '-r', '--quiet'], l.rels)
+      : await inChunks(r.top, ['rm', '--cached', '-r', '-f', '--quiet'], l.rels)
     return res.ok ? { ok: true } : { ok: false, error: gitMessage(res, t('main.scm.unstageFailed', 'Unstage failed.')) }
   }
 

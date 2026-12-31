@@ -199,6 +199,11 @@ describe('stage and unstage', () => {
     await scmStage({ root: fresh, paths: ['x.txt'] })
     expect(await scmUnstage({ root: fresh, paths: ['x.txt'] })).toEqual({ ok: true })
     expect(find(await scmStatus({ root: fresh }), 'x.txt', 'untracked')).toBeTruthy()
+    // Edited again since it was staged: it leaves the index, its text stays.
+    await scmStage({ root: fresh, paths: ['x.txt'] })
+    fs.writeFileSync(join(fresh, 'x.txt'), 'newer text')
+    expect(await scmUnstage({ root: fresh, paths: ['x.txt'] })).toEqual({ ok: true })
+    expect(fs.readFileSync(join(fresh, 'x.txt'), 'utf8')).toBe('newer text')
   })
   it('refuses paths outside the repository', async () => {
     fs.writeFileSync(join(dir, 'outside.txt'), 'o')

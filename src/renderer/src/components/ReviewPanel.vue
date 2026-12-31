@@ -135,8 +135,14 @@ async function loadDiff(file) {
     return
   }
   diffLoading.value = true
-  const res = props.source ? await props.source.diff(file) : await window.shellApi.review.diff({ ...args.value, file })
-  diffLoading.value = false
+  let res = null
+  try {
+    res = props.source ? await props.source.diff(file) : await window.shellApi.review.diff({ ...args.value, file })
+  } catch (err) {
+    res = { ok: false, error: err && err.message }
+  } finally {
+    diffLoading.value = false
+  }
   if (selected.value !== file) return
   diff.value = res && res.ok
     ? { file, parsed: parseUnifiedDiff(res.text), truncated: res.truncated }

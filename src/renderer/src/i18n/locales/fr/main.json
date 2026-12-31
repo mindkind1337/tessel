@@ -211,6 +211,7 @@
     "hooks": {
       "bridgeOutdated": "Le pont de hooks partagé de Tessel doit être mis à jour avant que les hooks d'état puissent fonctionner.",
       "cannotRead": "Impossible de lire {{label}}.",
+      "codexBusy": "Les paramètres de Codex n'arrêtent pas de changer : Tessel les a laissés tels quels.",
       "codexRejected": "Codex n'a pas accepté les nouveaux paramètres : Tessel les a laissés tels quels.",
       "codexRejectedWhy": "Codex n'a pas accepté les nouveaux paramètres : Tessel les a laissés tels quels ({{error}}).",
       "copilotUnreadable": "Impossible de lire les hooks de Copilot.",

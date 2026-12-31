@@ -10,7 +10,8 @@
 // from git when asked, so it follows the repository as it moves (a push that
 // only reloads the page changes it too). An installed Tessel has the one
 // its build was made at (electron.vite.config.mjs bakes it in).
-import { execFile } from 'child_process'
+// Off the main process's thread: asked every few seconds in development.
+import { execFileOff as execFile } from './spawnOffThread'
 
 const CACHE_MS = 3000
 

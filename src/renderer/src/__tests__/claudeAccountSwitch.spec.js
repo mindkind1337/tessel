@@ -220,8 +220,8 @@ describe('a restart in place (the real restartInPlaceNow)', () => {
     if (a < 0 || b < 0) throw new Error('App.vue changed: restartInPlaceNow')
     return source.slice(a, b + 3)
   })()
-  function run(opts, created = { id: 'p1' }) {
-    const old = claude({ accountId: 'acct-a', sessionId: 's1', shellId: 'pwsh' })
+  function run(opts, created = { id: 'p1' }, extra = {}) {
+    const old = claude({ accountId: 'acct-a', sessionId: 's1', shellId: 'pwsh', ...extra })
     const ws = { tree: old }
     const createLeaf = vi.fn(async () => created)
     const ctx = {
@@ -258,6 +258,17 @@ describe('a restart in place (the real restartInPlaceNow)', () => {
     r = await run({ resume: true, hostAccount: undefined })
     expect('hostAccount' in r.createLeaf.mock.calls[0][4]).toBe(true)
     expect(r.createLeaf.mock.calls[0][4].hostAccount).toBeUndefined()
+  })
+
+  it("a worker stays one with its coordinator's cap, unless you chose Yolo for it; the pane keeps its zoom", async () => {
+    const made = { id: 'p1' }
+    let r = await run({ resume: true }, made, { worker: true, maxPermissions: 'manual', fontZoom: 3 })
+    expect(r.createLeaf.mock.calls[0][4].permissions).toBe('manual')
+    expect(made).toMatchObject({ worker: true, maxPermissions: 'manual', fontZoom: 3 })
+    r = await run({ resume: true }, { id: 'p1' }, { worker: true, maxPermissions: 'manual', permissions: 'yolo' })
+    expect(r.createLeaf.mock.calls[0][4].permissions).toBe('yolo')
+    r = await run({ resume: true })
+    expect(r.createLeaf.mock.calls[0][4].permissions).toBeUndefined()
   })
 
   it('a start that was refused: null, not "its terminal did not stop"', async () => {

@@ -1060,12 +1060,21 @@ ipcMain.on('layout:save', (_evt, data) => {
     const w = Array.isArray(data.workspaces) ? data.workspaces[data.currentIndex] : null
     shownProject = w && typeof w.name === 'string' ? w.name.slice(0, 80) : ''
   }
+  saveLayoutFile(data)
+})
+// The window sends a layout once: a save that failed (the disk full, the file
+// held by another program) is tried again here, and said in the log.
+let layoutRetry = null
+function saveLayoutFile(data, tries = 0) {
+  clearTimeout(layoutRetry)
   try {
     writeJsonSafe(layoutFile(), data, isLayout)
-  } catch {
-    /* best-effort: a failed save just means last layout is reused next launch */
+    if (tries) logCrashContext('layout:save written after a failure')
+  } catch (err) {
+    if (!tries) logCrashContext(`layout:save failed: ${(err && err.code) || (err && err.message)}`)
+    if (tries < 20 && isLayout(data)) layoutRetry = setTimeout(() => saveLayoutFile(data, tries + 1), 3000)
   }
-})
+}
 
 // ---------------------------------------------------------------------------
 // Task-board persistence
@@ -4139,7 +4148,7 @@ ipcMain.handle('tools:status', async () => {
 })
 
 ipcMain.handle('tools:refreshPath', async () => {
-  freshPath = await readFreshPath()
+  freshPath = (await readFreshPath()) || freshPath // unread (a busy PC): the last one known
   toolDirs = null
   agentCache = null
   codexNoDaemon = null
@@ -4148,7 +4157,7 @@ ipcMain.handle('tools:refreshPath', async () => {
 
 // Re-read PATH and re-detect agents (after installing one).
 ipcMain.handle('agents:refresh', async (_evt, custom) => {
-  freshPath = await readFreshPath()
+  freshPath = (await readFreshPath()) || freshPath // unread (a busy PC): the last one known
   toolDirs = null
   agentCache = null
   codexNoDaemon = null // an agent just installed or updated

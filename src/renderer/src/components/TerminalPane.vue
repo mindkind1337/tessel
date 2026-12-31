@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { exitOf, getBuffer } from '../ptyStore'
+import { exitOf, getBuffer, onPaneOutput } from '../ptyStore'
 import { isFloatingToggleKey } from '../floatingTerminal'
 import { isMicKey, micKeyText } from '../micKey'
 import BrandIcon from './BrandIcon.vue'
@@ -889,6 +889,7 @@ async function applyModelPick({ optionId, value }) {
   }
 }
 async function onModelPick(pick) {
+  const backHere = focusKeeper()
   const outcome = await applyModelPick(pick).catch(() => 'unknown')
   if (outcome === null || outcome === 'saved' || outcome === 'busy') return
   if (outcome === 'picker') {
@@ -898,7 +899,8 @@ async function onModelPick(pick) {
   } else if (outcome === 'rejected') ctx.toast && ctx.toast(t('pane.sessionOptions.kept', 'Claude kept the current model.'), { kind: 'error' })
   else if (outcome === 'unknown') ctx.toast && ctx.toast(t('pane.sessionOptions.unverified', 'Could not verify the model change; open the terminal to check.'), { kind: 'error', timeout: 8000 })
   else if (outcome === 'sent') ctx.toast && ctx.toast(t('pane.sessionOptions.sentNotConfirmed', 'Sent to the agent — not confirmed'), { timeout: 3000 })
-  closeModelMenu(true)
+  closeModelMenu()
+  backHere()
 }
 // The chat view's model and effort pickers: what this pane's menu offers
 // (Claude Code: /model, /effort typed into it; Codex: its own picker, which
@@ -2190,6 +2192,18 @@ function windowsPtyOptions() {
   return { backend: 'winpty' }
 }
 
+// Before something that takes a while (an image sent to a host): -> called at
+// its end, the terminal gets the keyboard back only if the person is still
+// here, never while they type somewhere else.
+function focusKeeper() {
+  const before = document.activeElement
+  return () => {
+    if (!term || !isActive.value) return
+    const at = document.activeElement
+    const pane = hostEl.value && hostEl.value.parentElement
+    if (!at || at === document.body || at === before || (pane && pane.contains(at))) termFocus()
+  }
+}
 function focusTerm() {
   ctx.setActive(props.node.id)
   acknowledge()
@@ -2413,6 +2427,7 @@ async function pasteClipboard(how = 'menu') {
 // agent pane: an agent started by hand in a shell there (codex typed at its
 // prompt) read the server's clipboard on the Ctrl+V key it was sent.
 async function pasteImage(how = 'Ctrl+V') {
+  const backHere = focusKeeper()
   if (props.node.backend === 'liveshare') return pasteImageOnHost(how)
   if (props.node.remoteHostId && window.shellApi.sendClipboardImageToHost) {
     let res = null
@@ -2432,7 +2447,7 @@ async function pasteImage(how = 'Ctrl+V') {
           timeout: 8000
         })
     }
-    if (term) termFocus()
+    backHere()
     return
   }
   if (props.node.agentId === 'claude') {
@@ -2455,7 +2470,7 @@ async function pasteImage(how = 'Ctrl+V') {
     window.shellApi.writePty(props.node.id, '\x16')
     logPaste(`${how}: image, Ctrl+V sent to the agent`) // i18n-ignore
   }
-  if (term) termFocus()
+  backHere()
 }
 
 // A Live Share pane (a host's): a path here means nothing on the host's
@@ -2464,6 +2479,7 @@ async function pasteImage(how = 'Ctrl+V') {
 // paste would (pasteImageFile below, on the host's side). Only with the
 // right to type in it; one image at a time.
 async function pasteImageOnHost(how, from = {}) {
+  const backHere = focusKeeper()
   const host = (props.node.liveShare && props.node.liveShare.host) || ''
   const fail = (code) => {
     logPaste(`${how}: image not pasted on the Live Share host (${code})`) // i18n-ignore
@@ -2481,7 +2497,7 @@ async function pasteImageOnHost(how, from = {}) {
     if (res && res.ok) logPaste(`${how}: image sent to the Live Share host, its path pasted there`) // i18n-ignore
     else fail((res && res.code) || 'failed')
   }
-  if (term) termFocus()
+  backHere()
 }
 // Files dropped on a host's pane: images are sent like a pasted one (one
 // after the other); other files are not (their paths are of this computer).
@@ -2496,6 +2512,8 @@ async function dropOnHostPane(paths) {
 // path there pasted; the other files' paths are typed as before. An image
 // not sent: said, and nothing of it typed.
 async function dropOnSshPane(paths) {
+  focusTerm()
+  const backHere = focusKeeper()
   const out = []
   for (const p of paths.slice(0, 20)) {
     if (!isImagePath(p)) {
@@ -2519,7 +2537,7 @@ async function dropOnSshPane(paths) {
     term.paste(out.join(' ') + ' ')
     logPaste(`drop: ${out.length} path${out.length === 1 ? '' : 's'} pasted on the SSH host's side`) // i18n-ignore
   }
-  focusTerm()
+  backHere()
 }
 // Host: an image a Live Share guest pasted, saved here by main: its path
 // pasted as an image pasted here would be (an SSH host gets its own copy).
@@ -4118,8 +4136,8 @@ onMounted(() => {
   })
 
   // Live output for this pane only.
-  unsubData = window.shellApi.onData(({ id, data }) => {
-    if (id === props.node.id && term) {
+  unsubData = onPaneOutput(props.node.id, (data) => {
+    if (term) {
       const outputTerm = term
       pendingScreenWrites++
       outputTerm.write(data, () => {

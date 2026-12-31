@@ -286,6 +286,7 @@ const consentAsked = ref(false)
 // project's list is filtered by title and folder instead.
 const searching = computed(() => hasQuery.value && !props.remote && !props.source && !!(index.value && index.value.enabled))
 const needsConsent = computed(() => (hasQuery.value || consentAsked.value) && !props.source && !props.remote && !!(index.value && index.value.available && !index.value.enabled))
+let gone = false
 async function refreshIndex() {
   const a = searchApi()
   if (!a) return
@@ -295,8 +296,8 @@ async function refreshIndex() {
     index.value = null
   }
   clearTimeout(statusTimer)
-  // Followed only while it is indexing.
-  if (index.value && index.value.enabled && index.value.phase !== 'current') statusTimer = setTimeout(refreshIndex, 2000)
+  // Followed only while it is indexing, and the panel is open.
+  if (!gone && index.value && index.value.enabled && index.value.phase !== 'current') statusTimer = setTimeout(refreshIndex, 2000)
 }
 async function enableSearch() {
   const a = searchApi()
@@ -492,6 +493,7 @@ onMounted(() => {
   clock = setInterval(() => (now.value = Date.now()), 60_000)
 })
 onBeforeUnmount(() => {
+  gone = true
   clearTimeout(statusTimer)
   clearTimeout(searchTimer)
   clearInterval(clock)

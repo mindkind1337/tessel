@@ -20,6 +20,7 @@ const buffers = new Map() // id -> ChunkBuffer
 const exits = new Map() // id -> { pid, exitCode, at }
 const EXITS_MAX = 500
 let started = false
+const listeners = new Map() // id -> Set of functions, see onPaneOutput
 
 function bufferFor(id) {
   let b = buffers.get(id)
@@ -33,7 +34,11 @@ function bufferFor(id) {
 export function startCapture() {
   if (started || !window.shellApi) return
   started = true
-  window.shellApi.onData(({ id, data }) => bufferFor(id).push(data))
+  window.shellApi.onData(({ id, data }) => {
+    bufferFor(id).push(data)
+    const subs = listeners.get(id)
+    if (subs) for (const fn of [...subs]) fn(data)
+  })
   if (window.shellApi.onExit)
     window.shellApi.onExit((e) => {
       if (!e || typeof e.id !== 'string') return
@@ -41,6 +46,20 @@ export function startCapture() {
       exits.set(e.id, { pid: e.pid || null, exitCode: e.exitCode, at: performance.now() })
       if (exits.size > EXITS_MAX) exits.delete(exits.keys().next().value)
     })
+}
+
+// A pane's live output, for it alone: cb(data) -> a function that stops it.
+// With one listener per pane on the window's bridge, every pane received (and
+// copied) what all the others print.
+export function onPaneOutput(id, cb) {
+  if (!started) return window.shellApi.onData((e) => e.id === id && cb(e.data))
+  let subs = listeners.get(id)
+  if (!subs) listeners.set(id, (subs = new Set()))
+  subs.add(cb)
+  return () => {
+    subs.delete(cb)
+    if (!subs.size && listeners.get(id) === subs) listeners.delete(id)
+  }
 }
 
 // How the terminal with this process id ended, if it did since the start:

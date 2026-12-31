@@ -538,7 +538,7 @@ export function codexTable(scriptPath, node, { name = SERVER_NAME, args = [] } =
 // checked with Codex itself (`validate(text)` -> { ok, error }) before it
 // replaces the old one.
 // -> { changed: bool } or { error }
-export async function installCodexServer(scriptPath, validate, home = os.homedir(), { node, name = SERVER_NAME, args = [] } = {}) {
+export async function installCodexServer(scriptPath, validate, home = os.homedir(), { node, name = SERVER_NAME, args = [], tries = 0 } = {}) {
   const dir = join(home, '.codex')
   if (!fs.existsSync(dir)) return { changed: false } // Codex not set up here
   const found = hookNode(scriptPath, node)
@@ -561,6 +561,12 @@ export async function installCodexServer(scriptPath, validate, home = os.homedir
   if (validate) {
     const v = await validate(next)
     if (!v || !v.ok) return { error: v && v.error ? t('main.hooks.codexRejectedWhy', 'Codex would not accept the new settings, so Tessel left them as they were ({{error}}).', { error: v.error }) : t('main.hooks.codexRejected', 'Codex would not accept the new settings, so Tessel left them as they were.') }
+    // Changed while Codex checked (a model picked, Tessel's other server
+    // added): done again from what it holds now, never written over.
+    if ((fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '') !== text) {
+      if (tries >= 4) return { error: t('main.hooks.codexBusy', "Codex's settings keep changing, so Tessel left them as they were.") }
+      return installCodexServer(scriptPath, validate, home, { node, name, args, tries: tries + 1 })
+    }
   }
   if (text && !fs.existsSync(`${file}.before-tessel`)) fs.copyFileSync(file, `${file}.before-tessel`)
   writeAtomic(file, next)

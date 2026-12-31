@@ -113,7 +113,7 @@ export function parsePorcelain(top, out) {
     else if (x === 'A') letter = 'A'
     else letter = 'M'
     // A rename or copy is followed by its old path.
-    if (x === 'R' || x === 'C') i++
+    if (x === 'R' || x === 'C' || y === 'R' || y === 'C') i++
     files[resolve(top, p.replace(/[\\/]$/, ''))] = letter
   }
   return files

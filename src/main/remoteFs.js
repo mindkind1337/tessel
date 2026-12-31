@@ -398,7 +398,7 @@ export function porcelainLetters(out) {
     else if (x === 'D' || y === 'D') letter = 'D'
     else if (x === 'A') letter = 'A'
     else letter = 'M'
-    if (x === 'R' || x === 'C') i++
+    if (x === 'R' || x === 'C' || y === 'R' || y === 'C') i++
     list.push([rec.slice(3).replace(/\/$/, ''), letter])
   }
   return list

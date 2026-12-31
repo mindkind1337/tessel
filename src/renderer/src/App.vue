@@ -2547,6 +2547,8 @@ function serializeNode(node) {
       // Its own model choice (pane menu > Model), for the next start.
       sessionOptions: node.detected ? undefined : node.sessionOptions || undefined,
       permissions: node.detected ? undefined : node.permissions || undefined,
+      worker: !node.detected && node.worker ? true : undefined,
+      maxPermissions: !node.detected && node.worker && node.maxPermissions === 'manual' ? 'manual' : undefined,
       permissionMode: node.detected ? undefined : node.permissionMode || undefined,
       launchSig: node.detected ? undefined : node.launchSig || undefined,
       // The model its header showed (paneLastModel.js): shown at once after a
@@ -2705,6 +2707,8 @@ async function restoreNode(snap, cwd, attaching, startAsleep) {
         // Only a Yolo pin survives a restart of Tessel: an "ask first" pane
         // follows Settings again (Yolo on: every agent starts in Yolo).
         ...(snap.permissions === 'yolo' ? { permissions: 'yolo' } : {}),
+        // A worker stays one, with its coordinator's cap.
+        ...(snap.worker === true ? { worker: true, ...(snap.maxPermissions === 'manual' ? { maxPermissions: 'manual' } : {}) } : {}),
         restoredText: savedOutput[savedId] || '',
         sleeping: { at: snap.sleeping && Number.isFinite(snap.sleeping.at) ? snap.sleeping.at : Date.now(), ...((snap.sleeping && snap.sleeping.held === true) || restoreHeld ? { held: true } : {}) },
         // On its SSH host again when it wakes (its conversation is there).
@@ -2769,7 +2773,7 @@ async function restoreNode(snap, cwd, attaching, startAsleep) {
       hostAccount: hostAccountChoice(snap.hostAccount),
       startDir: typeof snap.startDir === 'string' ? snap.startDir : null,
       sessionOptions: snap.sessionOptions,
-      permissions: snap.permissions === 'yolo' ? 'yolo' : undefined,
+      permissions: snap.permissions === 'yolo' ? 'yolo' : snap.worker === true && snap.maxPermissions === 'manual' ? 'manual' : undefined,
       permissionMode: typeof snap.permissionMode === 'string' ? snap.permissionMode : undefined,
       resume: settings.resumeAgents,
       remoteHostId: typeof snap.remoteHostId === 'string' && /^ssh-[\w-]{1,60}$/.test(snap.remoteHostId) ? snap.remoteHostId : undefined,
@@ -2787,6 +2791,10 @@ async function restoreNode(snap, cwd, attaching, startAsleep) {
     if (!leaf) return null
     if (snap.paneName) leaf.paneName = snap.paneName
     if (Number.isInteger(snap.num) && snap.num > 0) leaf.num = snap.num
+    if (snap.worker === true && agent) {
+      leaf.worker = true
+      if (snap.maxPermissions === 'manual') leaf.maxPermissions = 'manual'
+    }
     if (snap.teamTools) leaf.teamTools = true
     if (typeof snap.toolsVersion === 'string') leaf.toolsVersion = snap.toolsVersion
     // Still running since before: it keeps how it was launched.
@@ -2850,7 +2858,9 @@ async function restoreNode(snap, cwd, attaching, startAsleep) {
 // person chooses Yolo from its menu if they want it (restartWithPermissions).
 const heldFirstStart = (leaf) => !!leaf && (leaf.held === true || (!!leaf.sleeping && leaf.sleeping.held === true))
 function firstStartPermissions(leaf) {
-  return heldFirstStart(leaf) ? 'manual' : leaf.permissions
+  if (heldFirstStart(leaf)) return 'manual'
+  // A worker keeps its coordinator's cap, unless the person chose Yolo for it.
+  return leaf.permissions || (leaf.maxPermissions === 'manual' ? 'manual' : undefined)
 }
 // This start follows a layout from elsewhere (restoreOrSeedLayout asks main): see deserializeNode.
 let restoreHeld = false
@@ -3305,28 +3315,37 @@ function closeLeaf(leafId, opts = {}) {
 // ever closed.
 async function buildGrid(cols, rows, ws = currentWs.value) {
   if (!ws) return
-  const kept = []
-  // The editor and browser panes stay tabs of their own (paneViews.js).
-  const tabs = []
   // The panes of the groups not on screen keep their layout (paneViews.js).
   const group = shownPaneGroup(ws)
   const elsewhere = (leaf) => hasPaneGroups(ws) && !isTabLeaf(leaf) && !viewKey(leaf, ws.cwd) && paneGroupOf(ws, leaf) !== group
+  const gather = () => {
+    const kept = []
+    // The editor and browser panes stay tabs of their own (paneViews.js).
+    const tabs = []
+    forEachLeaf(ws.tree, (leaf) => {
+      if (!elsewhere(leaf)) (isTabLeaf(leaf) ? tabs : kept).push(leaf)
+    })
+    return { kept, tabs }
+  }
+  // The new terminals start first, then the grid is made of what is open at
+  // that moment: a pane opened, closed or moved meanwhile is not undone.
+  const open = gather().kept.length
+  const started = []
+  for (let i = cols * Math.max(rows, Math.ceil(open / cols)) - open; i > 0; i--) {
+    const leaf = await createLeaf(selectedShell.value, null, ws.cwd, null, wsLeafOpts(ws))
+    if (leaf && group) leaf.paneGroup = group
+    if (leaf) started.push(leaf)
+  }
+  if (!workspaces.value.includes(ws)) {
+    for (const leaf of started) window.shellApi.killPty(leaf.id)
+    return
+  }
+  const { kept, tabs } = gather()
   const rest = hasPaneGroups(ws) ? pruneTree(ws.tree, elsewhere) : null
-  forEachLeaf(ws.tree, (leaf) => {
-    if (!elsewhere(leaf)) (isTabLeaf(leaf) ? tabs : kept).push(leaf)
-  })
-  rows = Math.max(rows, Math.ceil(kept.length / cols))
-
+  const cells = [...kept, ...started]
   const rowNodes = []
-  for (let r = 0; r < rows; r++) {
-    const leaves = []
-    for (let c = 0; c < cols; c++) {
-      const old = kept.shift()
-      const leaf = old || (await createLeaf(selectedShell.value, null, ws.cwd, null, wsLeafOpts(ws)))
-      if (leaf && !old && group) leaf.paneGroup = group
-      if (leaf) leaves.push(leaf)
-    }
-    if (!leaves.length) continue
+  while (cells.length) {
+    const leaves = cells.splice(0, cols)
     rowNodes.push(
       reactive({
         type: 'split',
@@ -5673,7 +5692,11 @@ function openLauncherAt(rect, targetId = null) {
   loadAgents(true)
 }
 
+let worktreeCheck = 0
 async function checkWorktree() {
+  // Only the last asked answers (another project may be chosen meanwhile).
+  const mine = ++worktreeCheck
+  worktreeState.checking = false
   const ws = (launcher.targetId && wsOfLeaf(launcher.targetId)) || currentWs.value
   worktreeState.available = false
   if (!ws || !ws.cwd) {
@@ -5687,6 +5710,7 @@ async function checkWorktree() {
   worktreeState.checking = true
   try {
     const info = await window.shellApi.gitInfo(ws.cwd)
+    if (mine !== worktreeCheck) return
     if (!info || !info.isRepo)
       worktreeState.reason = (info && info.error) || t('app.worktree.notRepo', 'The project folder is not a git repository')
     else if (!info.hasCommits) worktreeState.reason = t('app.worktree.noCommits', 'Make a first git commit to use this')
@@ -5695,9 +5719,9 @@ async function checkWorktree() {
       worktreeState.reason = null
     }
   } catch {
-    worktreeState.reason = t('app.worktree.checkFailed', 'Could not check the project')
+    if (mine === worktreeCheck) worktreeState.reason = t('app.worktree.checkFailed', 'Could not check the project')
   } finally {
-    worktreeState.checking = false
+    if (mine === worktreeCheck) worktreeState.checking = false
   }
 }
 
@@ -5987,7 +6011,7 @@ async function connectLeaf(leafId) {
       launchedAt: old.launchedAt || null,
       startDir: old.startDir || null,
       sessionOptions: old.sessionOptions,
-      permissions: old.permissions,
+      permissions: old.permissions || (old.maxPermissions === 'manual' ? 'manual' : undefined),
       permissionMode: old.permissionMode,
       resume: old.notConnected.resume,
       remoteHostId: old.remoteHostId,
@@ -6012,6 +6036,10 @@ async function connectLeaf(leafId) {
       team: old.team,
       // A new terminal component: the saved output is shown above the session.
       gen: (old.gen || 0) + 1,
+      // A worker stays one, with its coordinator's cap; its own zoom stays too.
+      ...(old.worker ? { worker: true } : {}),
+      ...(old.maxPermissions === 'manual' ? { maxPermissions: 'manual' } : {}),
+      ...(Number.isInteger(old.fontZoom) ? { fontZoom: old.fontZoom } : {}),
       ...(old.titleSet ? { titleSet: true } : {}),
       ...(old.autoTitle ? { autoTitle: old.autoTitle } : {}),
       ...(old.teamTools ? { teamTools: true } : {}),
@@ -6095,6 +6123,7 @@ async function restartLeaf(leafId) {
   if (old.autoTitle && fresh.sessionId === old.sessionId) fresh.autoTitle = old.autoTitle
   fresh.broadcast = old.broadcast
   fresh.paneName = old.paneName
+  if (Number.isInteger(old.fontZoom)) fresh.fontZoom = old.fontZoom
   if (old.num) fresh.num = old.num
   if (old.team && teamById(old.team)) {
     fresh.team = old.team
@@ -6166,6 +6195,10 @@ function waitForHostAgain(leafId, { exitCode, pid = null } = {}) {
     // Its agent missing there: never typed blindly once it reconnects.
     ...(old.agentMissing ? { agentMissing: { ...old.agentMissing, checking: false, installing: null } } : {}),
     broadcast: old.broadcast,
+    // A worker stays one, with its coordinator's cap; its own zoom stays too.
+    ...(old.worker ? { worker: true } : {}),
+    ...(old.maxPermissions === 'manual' ? { maxPermissions: 'manual' } : {}),
+    ...(Number.isInteger(old.fontZoom) ? { fontZoom: old.fontZoom } : {}),
     ...(old.num ? { num: old.num } : {}),
     ...(old.paneName ? { paneName: old.paneName } : {}),
     ...(typeof old.team === 'string' ? { team: old.team } : {}),
@@ -8131,7 +8164,26 @@ function onRemoteToolsMissing(msg, tries = 0) {
   }
   if (tries < 10) setTimeout(() => onRemoteToolsMissing(msg, tries + 1), 1000)
 }
+// One pass at a time: asked again during one (the window's focus going back
+// and forth), one more follows it.
+let branchesRunning = false
+let branchesAgain = false
 async function refreshBranches() {
+  if (branchesRunning) {
+    branchesAgain = true
+    return
+  }
+  branchesRunning = true
+  try {
+    do {
+      branchesAgain = false
+      await readBranches()
+    } while (branchesAgain)
+  } finally {
+    branchesRunning = false
+  }
+}
+async function readBranches() {
   const cwds = [...new Set(workspaces.value.map((w) => w.cwd).filter(Boolean))]
   const remotes = [...new Set(workspaces.value.filter((w) => w.remote).map(gitKeyOf).filter(Boolean))]
   // A group's repositories too (each one's copies, for the usage statistics).
@@ -8425,6 +8477,17 @@ async function openCard({ wsId, path, isMain }) {
   const ws = wsById(wsId)
   if (!ws) return
   selectWorkspace(ws.id)
+  // The first pane of an empty project. Something opened there while it
+  // started: next to it. The project closed: its terminal goes too.
+  const placeFirst = (leaf) => {
+    if (!leaf) return
+    if (wsById(wsId) !== ws) {
+      window.shellApi.killPty(leaf.id)
+      return
+    }
+    ws.tree = ws.tree ? reactive({ type: 'split', id: newId('split'), dir: 'row', sizes: [50, 50], children: [ws.tree, leaf] }) : leaf
+    showActive(ws, leaf.id)
+  }
   // One of a remote project's other branches (a worktree on its host): a
   // terminal on that host, in that folder.
   if (ws.remote && !isMain) {
@@ -8432,11 +8495,7 @@ async function openCard({ wsId, path, isMain }) {
     if (!at || at.hostId !== ws.remote.hostId) return
     const opts = { remoteHostId: ws.remote.hostId, remotePath: at.path }
     if (!ws.tree) {
-      const leaf = await createLeaf(selectedShell.value, null, null, null, opts)
-      if (leaf && wsById(wsId)) {
-        ws.tree = leaf
-        showActive(ws, leaf.id)
-      }
+      placeFirst(await createLeaf(selectedShell.value, null, null, null, opts))
       return
     }
     await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, null, { ...opts, group: shownPaneGroup(ws) })
@@ -8458,11 +8517,7 @@ async function openCard({ wsId, path, isMain }) {
     return
   }
   if (!ws.tree) {
-    const leaf = await createLeaf(selectedShell.value, null, isMain ? ws.cwd : path, worktree, isMain ? wsLeafOpts(ws) : {})
-    if (leaf && wsById(wsId)) {
-      ws.tree = leaf
-      showActive(ws, leaf.id)
-    }
+    placeFirst(await createLeaf(selectedShell.value, null, isMain ? ws.cwd : path, worktree, isMain ? wsLeafOpts(ws) : {}))
     return
   }
   await splitLeaf(ws.activeId || largestLeaf(ws.tree).id, 'row', null, selectedShell.value, worktree, { group: shownPaneGroup(ws), ...(isMain ? {} : { cwd: path }) })
@@ -11176,6 +11231,10 @@ async function restartInPlaceNow(leafId, opts) {
     num: old.num, paneName: old.paneName,
     team: old.team,
     gen: (old.gen || 0) + 1,
+    // A worker stays one, with its coordinator's cap; its own zoom stays too.
+    ...(old.worker ? { worker: true } : {}),
+    ...(old.maxPermissions === 'manual' ? { maxPermissions: 'manual' } : {}),
+    ...(Number.isInteger(old.fontZoom) ? { fontZoom: old.fontZoom } : {}),
     restartedAt: Date.now(),
     // Its chat view stays (a restart or a wake is not the agent ending).
     ...(old.chatView ? { chatView: true } : {})

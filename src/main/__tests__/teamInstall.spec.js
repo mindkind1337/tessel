@@ -84,6 +84,20 @@ describe('team setup preserves existing agent configuration', () => {
     expect(fs.readFileSync(configFile(), 'utf8')).toBe(original)
   })
 
+  it('keeps what was written in the file while Codex checked the new settings', async () => {
+    fs.writeFileSync(configFile(), 'model = "old"\n')
+    let checks = 0
+    const validate = vi.fn(async () => {
+      if (!checks++) fs.writeFileSync(configFile(), 'model = "picked meanwhile"\n')
+      return { ok: true }
+    })
+    expect(await installCodexServer(script, validate, fixtureHome)).toEqual({ changed: true })
+    expect(validate).toHaveBeenCalledTimes(2)
+    const next = fs.readFileSync(configFile(), 'utf8')
+    expect(next).toContain('picked meanwhile')
+    expect(next).toContain('[mcp_servers')
+  })
+
   it('migrates the old Tessel env subtable without affecting another server', async () => {
     const other =
       '[mcp_servers.other]\ncommand = "other-tool"\n[mcp_servers.other.env]\nKEEP = "untouched"\n'

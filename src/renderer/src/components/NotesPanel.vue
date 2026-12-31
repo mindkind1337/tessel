@@ -70,16 +70,23 @@ function startEdit() {
   nextTick(() => editorEl.value && editorEl.value.focus())
 }
 
+let saving = false
 async function save(force = false) {
-  if (!editing.value) return
-  const res = await window.shellApi.saveNotes({
-    dir: props.dir,
-    text: draft.value,
-    baseMtime: force && theirs.value ? theirs.value.mtime : mtime.value
-  })
+  if (!editing.value || saving) return
+  // What is typed while it saves stays unsaved, and says so.
+  const sent = draft.value
+  saving = true
+  const res = await window.shellApi
+    .saveNotes({
+      dir: props.dir,
+      text: sent,
+      baseMtime: force && theirs.value ? theirs.value.mtime : mtime.value
+    })
+    .catch((err) => ({ ok: false, error: err && err.message }))
+  saving = false
   if (res && res.ok) {
     savedAtSeq = loadSeq
-    text.value = draft.value
+    text.value = sent
     mtime.value = res.mtime
     theirs.value = null
     const saved = t('notes.panel.saved', 'Saved')

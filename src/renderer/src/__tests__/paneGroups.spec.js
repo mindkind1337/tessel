@@ -308,6 +308,30 @@ describe('groups of panes', () => {
     expect(view().others.map((o) => ids(o.node))).toEqual([['c', 'd']])
   })
 
+  it('an even grid keeps a pane opened, and forgets one closed, while its terminals started', async () => {
+    const { api, ws, ctx } = load({ tree: row(leaf('a'), leaf('b')), activeId: 'a' })
+    let first = true
+    const make = ctx.createLeaf.getMockImplementation()
+    ctx.createLeaf.mockImplementation(async (...args) => {
+      if (first) {
+        first = false
+        ws.tree = row(leaf('a'), leaf('opened'))
+      }
+      return make(...args)
+    })
+    await api.buildGrid(2, 2, ws)
+    const got = ids(ws.tree)
+    expect(got).toHaveLength(4)
+    expect(got.slice(0, 2)).toEqual(['a', 'opened'])
+    // The project closed meanwhile: its new terminals do not stay behind.
+    ctx.createLeaf.mockImplementation(async (...args) => {
+      ctx.workspaces.value = []
+      return make(...args)
+    })
+    await api.buildGrid(3, 2, ws)
+    expect(ctx.window.shellApi.killPty).toHaveBeenCalledTimes(2)
+  })
+
   it('full screen never hides the group that comes up', async () => {
     const { api, ws, ctx, id } = await two()
     ctx.maximizedId.value = 'a'
