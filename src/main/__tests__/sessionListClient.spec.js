@@ -120,7 +120,7 @@ describe("the agents' other file readings in that process (call)", () => {
 
   it("the real worker's methods: the sub-agents reader by name, an unknown one answers nothing", async () => {
     const { METHODS } = await import('../sessionListWorker')
-    expect(Object.keys(METHODS).sort()).toEqual(['agentModel', 'children', 'findAgentSession', 'findCodexSession'])
+    expect(Object.keys(METHODS).sort()).toEqual(['agentModel', 'agentSchedules', 'children', 'findAgentSession', 'findCodexSession'])
     expect(await METHODS.children('nope', 'id')).toEqual([])
   })
 })

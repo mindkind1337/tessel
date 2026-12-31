@@ -56,6 +56,19 @@
       "runningOfAll": "{{running}} en cours · {{count}} au total",
       "quiet": "Silencieux",
       "tokens": "↓ {{tokens}} tokens"
+    },
+    "scheduled": {
+      "title": "Programmé par les agents",
+      "hint": "Tâches que ces agents se sont programmées. Pour en arrêter une, demandez-le à son agent.",
+      "once": "Une fois",
+      "everyMinute": "Chaque minute",
+      "everyMinutes": "Toutes les {{n}} minutes",
+      "everyHour": "Chaque heure",
+      "everyHours": "Toutes les {{n}} heures",
+      "hostTime": "à l'heure de son hôte",
+      "due": "maintenant",
+      "next": "Prochaine : {{when}}",
+      "noText": "Tâche programmée"
     }
   },
   "sidePanelAdd": {

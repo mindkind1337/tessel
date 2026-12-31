@@ -25,6 +25,9 @@ export function createAccountSessions({
   listSessions: readList = async (...args) => listSessions(...args),
   readChildren = readChildrenHere,
   readFind = async (name, ...args) => (name === 'findCodexSession' ? findCodexSession(...args) : findAgentSession(...args)),
+  // The tasks an agent set for later (agentSchedules.js): only ever read in
+  // that process (a whole conversation the first time).
+  readSchedules = async () => [],
   // Where the agents' hooks note what they report (Muse's sub-agents).
   sessionsDir = () => null
 }) {
@@ -60,6 +63,13 @@ export function createAccountSessions({
     async remove(q = {}, trashItem) {
       const r = await roots(q)
       return r ? deleteSession(q, home, r, trashItem) : { ok: false, error: 'missing' }
+    },
+    // What an agent scheduled for itself in a conversation.
+    async schedules({ agent, sessionId, accountId } = {}) {
+      if (agent === 'antigravity') return readSchedules('antigravity', sessionId, join(home, '.gemini'))
+      if (agent !== 'claude') return []
+      const scope = await accounts.sessionEnv('claude', accountId)
+      return scope.ok ? readSchedules('claude', sessionId, root('claude', scope)) : []
     },
     // The sub-agents a conversation started (agentChildren.js), read in the
     // home it came from (a Codex pane's account CODEX_HOME).

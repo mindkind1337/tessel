@@ -76,3 +76,9 @@ Dashboard of agents, agent session history, task history (time, tokens and estim
 per task), files, Source Control and web pages; each tab says when it is loading. In the
 Dashboard, right-click an agent's card to go to its pane, put it to sleep (or wake it), or
 close it.
+
+**Scheduled by agents**, at the top of the Dashboard, lists the tasks agents set for
+themselves for later ("check this every 30 minutes"): what it is, how often, when it runs
+next and which agent will do it; a click goes to its pane. It reads Claude Code's scheduled
+tasks and `/loop` (on SSH hosts too) and, on this computer, Antigravity's schedules. To stop
+one, ask its agent. An agent runs them only while it is open, so one asleep lists none.

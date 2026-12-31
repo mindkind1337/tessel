@@ -18,6 +18,7 @@ import { buildDashboard, dashboardBucket, DASHBOARD_STATES, dashboardView } from
 import { t } from '../i18n'
 import { teamNumber } from '../teamNumber'
 import AgentDashboardRunning from './AgentDashboardRunning.vue'
+import AgentSchedules from './AgentSchedules.vue'
 import PanelState from './ui/PanelState.vue'
 import './agentDashboard.css'
 
@@ -277,6 +278,7 @@ async function sleepIdle() {
     </div>
 
     <div class="adb-body">
+      <AgentSchedules :rows="rows" @focus-pane="emit('focus-pane', $event)" />
       <PanelState v-if="!total && !ready" data-test="adb-loading" />
       <div v-else-if="!total" class="adb-empty" data-test="adb-empty">
         <div class="adb-empty-title">{{ t('agentDashboard.empty', 'No agents yet') }}</div>

@@ -16,6 +16,7 @@ import { listSessions, findCodexSession } from './agentSessions'
 import { agentModel } from './agentModel'
 import { findAgentSession } from './agentResume'
 import { SUBAGENT_READERS } from './agentChildren'
+import { agentSchedules } from './agentSchedules'
 
 export const METHODS = {
   agentModel: (query, home) => agentModel(query, home),
@@ -23,6 +24,7 @@ export const METHODS = {
     if (!Object.prototype.hasOwnProperty.call(SUBAGENT_READERS, name)) return []
     return SUBAGENT_READERS[name](...args)
   },
+  agentSchedules: (agent, sessionId, dir) => agentSchedules(agent, sessionId, dir),
   findAgentSession: (query, home) => findAgentSession(query, home),
   findCodexSession: (query, home, now, root) => findCodexSession(query, home, now, root)
 }

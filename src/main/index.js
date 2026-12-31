@@ -20,6 +20,7 @@ import { createActivityArchive } from './activityArchive'
 import { agentModel, agentModelLive, watchModelFiles } from './agentModel'
 import { createRemoteModelReader, remoteAgentModel } from './remoteAgentModel'
 import { createHostModelLister } from './hostModelList'
+import { createRemoteSchedules } from './agentSchedules'
 import { createRemoteChildren } from './remoteAgentChildren'
 import { createCodexAccounts } from './codexAccounts'
 import { createClaudeAccounts } from './claudeAccounts'
@@ -1409,6 +1410,17 @@ ipcMain.handle('logs:diagnostics', async () => {
   return lines.join('\n')
 })
 
+// The tasks an agent set for itself for later (the Dashboard asks).
+ipcMain.handle('agents:schedules', async (_evt, q = {}) => {
+  try {
+    if (q && q.remoteHostId != null) return await remoteSchedules.schedules({ hostId: q.remoteHostId, agent: q.agent, sessionId: q.sessionId })
+    return await accountSessions.schedules(q || {})
+  } catch (err) {
+    log.warn('sessions', `schedules: ${err.message}`)
+    return null
+  }
+})
+
 // Agent session lookups, for resuming conversations when panes reopen.
 // The sub-agents an agent pane's conversation started (title, time, tokens).
 ipcMain.handle('agents:children', async (_evt, q = {}) => {
@@ -2006,6 +2018,7 @@ const remoteChildren = createRemoteChildren({
   readAgentFile: onHost((h, q) => remoteFs.readAgentFile(h, q)),
   listCodexChildren: onHost((h, q) => remoteFs.listCodexChildren(h, q))
 })
+const remoteSchedules = createRemoteSchedules({ readAgentFile: onHost((h, q) => remoteFs.readAgentFile(h, q)) })
 // The same for a Live Share guest's header: on the guests' lane of the host
 // (remoteFs.js LANES), never in the host's own session.
 const guestOnHost = (fn) => onHost((h, q) => fn(h, { ...q, lane: 'guest' }))
@@ -2783,6 +2796,8 @@ const sessionLister = createSessionLister({
   fallbacks: {
     agentModel: (q, home) => agentModel(q, home),
     children: (name, ...args) => readChildrenHere(name, ...args),
+    // Never a whole conversation read in this process: nothing to show then.
+    agentSchedules: () => [],
     findAgentSession: (q, home) => findAgentSession(q, home),
     findCodexSession: (q, home, now, root) => findCodexSession(q, home, now, root)
   },
@@ -2793,6 +2808,7 @@ const accountSessions = createAccountSessions({
   accounts,
   listSessions: sessionLister.list,
   readChildren: (name, ...args) => sessionLister.call('children', name, ...args),
+  readSchedules: (...args) => sessionLister.call('agentSchedules', ...args),
   readFind: (name, ...args) => sessionLister.call(name, ...args),
   sessionsDir
 })
