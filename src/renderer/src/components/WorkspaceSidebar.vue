@@ -41,11 +41,13 @@ import {
   Crown,
   ScreenShare,
   ScreenShareOff,
-  CaptionsOff
+  CaptionsOff,
+  FileText
 } from 'lucide-vue-next'
 import OrcaMenu from './OrcaMenu.vue'
 import LsAvatars from './liveshare/LsAvatars.vue'
 import WorktreeCard from './sidebar/WorktreeCard.vue'
+import ProjectDocs from './sidebar/ProjectDocs.vue'
 import HiddenWorktreesDialog from './sidebar/HiddenWorktreesDialog.vue'
 import RenameProjectDialog from './sidebar/RenameProjectDialog.vue'
 import { settings } from '../settings'
@@ -115,6 +117,7 @@ const emit = defineEmits([
   'mark-unread',
   'sleep',
   'copy',
+  'open-doc',
   'reveal',
   'delete-task',
   'review-task',
@@ -147,7 +150,8 @@ const options = computed(() => ({
   expandedBranches: settings.sidebarExpandedBranches,
   shownWorktrees: settings.sidebarShownWorktrees,
   dismissedWorktreeLines: settings.sidebarDismissedWorktreeLines,
-  openWorktreeGroups: openWorktreeGroups.value
+  openWorktreeGroups: openWorktreeGroups.value,
+  showDocs: settings.sidebarDocs
 }))
 const rows = computed(() => buildSidebarRows(props.projects, options.value, props.now))
 const grouped = computed(() => settings.sidebarGroupBy !== 'none')
@@ -883,6 +887,14 @@ function optionsItems() {
     ariaLabel: t('sidebar.options.hideAgentTaskHint', 'Show only the agent names, without the task line under each'),
     checked: settings.hideAgentTaskLine,
     onChange: (v) => (settings.hideAgentTaskLine = v)
+  })
+  items.push({
+    type: 'switch',
+    icon: FileText,
+    label: t('sidebar.docs.option', 'Markdown files'),
+    ariaLabel: t('sidebar.docs.optionHint', 'Show the Markdown files line under each project'),
+    checked: settings.sidebarDocs,
+    onChange: (v) => (settings.sidebarDocs = v)
   })
   return items
 }
@@ -1722,6 +1734,14 @@ defineExpose({
               <p class="osb-wt-hint">{{ t('sidebar.hiddenWorktrees.hint', 'Change this later from the project menu.') }}</p>
             </div>
           </section>
+          <ProjectDocs
+            v-else-if="r.type === 'docs'"
+            :project="r.project"
+            :group-key="r.groupKey"
+            :now="now"
+            @open="emit('open-doc', r.project.id, $event)"
+            @copy="emit('copy', $event)"
+          />
           <WorktreeCard
             v-else
             :card="r.card"

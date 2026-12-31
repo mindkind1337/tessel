@@ -187,6 +187,7 @@ import { createCountAuths, createSignIns, claudeSettingsEnvs } from './contextCo
 import { createOllamaCounter } from './contextCost/ollama'
 import { createContextCounter, createCountCache } from './contextCost/counts'
 import { createContextCost } from './contextCost'
+import { createProjectDocs } from './projectDocs'
 import { createSkillUpdates } from './skillUpdates'
 import { reviewInfo, reviewDiff, reviewMerge, reviewRemove, reviewCommit, reviewPush, setLeftoverStore } from './review'
 import { createLeftoverStore } from './worktreeLeftover'
@@ -4555,6 +4556,10 @@ ipcMain.handle('explorer:status', safe((q) => explorerFor(q).projectStatus(q || 
 ipcMain.handle('explorer:sparse', safe((q) => explorerFor(q).sparseInfo(q || {})))
 // Search the project: file names (also in folders not opened yet), or contents.
 ipcMain.handle('explorer:searchNames', safe((q) => explorerFor(q).searchNames(q || {})))
+// The sidebar's Markdown files of a project (projectDocs.js; a host's:
+// remoteFs.js). Not a Live Share host's project.
+const projectDocs = createProjectDocs({ env: () => freshEnv(), claudeDir: () => claudeConfigDir() })
+ipcMain.handle('projectDocs:list', safe((q) => (lshareArg(q) ? { ok: false } : remoteArg(q) ? remoteFs.listDocs(q) : projectDocs.listDocs(q || {}))))
 ipcMain.handle('explorer:searchContent', safe((q) => explorerFor(q).searchContent(q || {})))
 ipcMain.handle('explorer:create', safe((q) => explorerFor(q).create(q || {})))
 ipcMain.handle('explorer:rename', safe((q) => explorerFor(q).rename(q || {})))

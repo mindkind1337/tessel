@@ -32,6 +32,7 @@ import { looksBinary, MAX_EDIT_BYTES, MAX_HEAD_BYTES } from './editorFiles'
 import { cleanEnv } from './cleanEnv'
 import { RISKY_CONFIG_ARGS, GUEST_FIXED_ARGS, parseRisky, hookEntries, neutralize, gitTrust } from './gitSafety'
 import { codexDayHint } from './remoteAgent/codexDayHint'
+import { docRows, parseRemoteDocs } from './projectDocs'
 import { parseRemotePath, remoteRoot, relativeTo, childPath, isRemotePath } from '../shared/remotePath'
 import { fileKind, extOf, IMAGE_MIME, BINARY_MIME, BYTE_KINDS } from '../shared/fileKinds'
 import { sortEntries } from '../shared/explorerSort'
@@ -1463,6 +1464,27 @@ ${q.root}`, () => sparseInfoNow(q))
     }
     results.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true, sensitivity: 'base' }))
     return { ok: true, results, truncated }
+  }
+
+  // The project's Markdown files and Claude's memory of it (projectDocs.js).
+  // Never a sign-in: a host that is not connected says so.
+  // -> { ok, files, total } | { ok: false, error, notConnected? }
+  async function listDocs({ root } = {}) {
+    const loc = under(root, root)
+    if (!loc) return { ok: false, error: t('main.explorer.invalidFolder', 'Invalid folder.') }
+    const notConnected = () => ({ ok: false, notConnected: true, error: t('main.remoteFs.notConnected', '{{host}} is not connected. Use Connect to sign in.', { host: hostLabel(loc.hostId) }) })
+    if (!connectedQuietly(loc.hostId)) return notConnected()
+    return shared(`docs\n${root}`, async () => {
+      const entry = sessions.get(loc.hostId)
+      const open = !!(entry && !entry.closed && entry.session && entry.session.state === 'ready')
+      const res = await call(loc.hostId, '__t_docs', [arg(loc.root.path)], { cap: 1024 * 1024, timeoutMs: 20000, op: 'search', background: true, ...(open ? { ifOpen: true } : {}) })
+      if (!res || res.skipped) return notConnected()
+      if (res.error) return { ok: false, error: res.error }
+      if (res.rc !== 0 && res.rc !== RC.PIPE && !res.truncated) return { ok: false, error: rcText(res, t('main.remoteFs.searchFailed', 'The search failed.')) }
+      const { memory, files } = parseRemoteDocs(res.out.toString('utf8'))
+      const rows = files.map((f) => ({ ...f, path: childPath(root, f.rel) }))
+      return docRows(memory ? [memory, ...rows] : rows)
+    })
   }
 
   const HEAVY = ['node_modules', 'dist', 'build', 'out', '.next', '.cache', 'target', '.venv', '__pycache__']
@@ -3013,6 +3035,7 @@ ${root}`, () => gitWorktreesNow(root))
     sparseInfo,
     searchNames,
     searchContent,
+    listDocs,
     // A Live Share guest's requests (on the guest's lane, checked on the host).
     guest: {
       list: guestList,

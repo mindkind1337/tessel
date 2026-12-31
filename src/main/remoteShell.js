@@ -137,6 +137,9 @@ export const FUNCTIONS = new Set([
   '__t_hooks',
   '__t_wcl',
   '__t_findn',
+  // A project's Markdown files (size, dates) and Claude's memory of it: names,
+  // sizes, dates and the memory's number of lines, never their text.
+  '__t_docs',
   '__t_grep',
   '__t_fp',
   '__t_nop',
@@ -556,6 +559,20 @@ __t_findn() {
   else
     find "$__R/." \\( -name .git -o -name node_modules -o -name dist -o -name build -o -name out -o -name .next -o -name .cache -o -name target -o -name .venv -o -name __pycache__ \\) -prune -o -iname "$2" ! -type d ! -type l -print0
   fi
+}
+__t_docs() {
+  __t_root "$1" || return $?
+  if stat -c %s / >/dev/null 2>&1; then __dc=-c; __df='%s %Y %W %n'; else __dc=-f; __df='%z %m %B %N'; fi
+  for __dd in "$1" "$__R"; do
+    __ds=$(printf '%s' "$__dd" | sed 's/[^a-zA-Z0-9]/-/g')
+    for __d in "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HOME"/.tessel-server/accounts/claude/*; do
+      __f="$__d/projects/$__ds/memory/MEMORY.md"
+      [ -f "$__f" ] && printf 'M %s %s\\n' "$(awk 'END{print NR}' "$__f")" "$(stat -L $__dc "$__df" "$__f")"
+    done
+    [ "$1" = "$__R" ] && break
+  done
+  find "$__R/." \\( -name .git -o -name node_modules -o -name dist -o -name build -o -name out -o -name .next -o -name .cache -o -name target -o -name .venv -o -name venv -o -name __pycache__ \\) -prune -o \\( -iname '*.md' -o -iname '*.mdx' -o -iname '*.markdown' \\) -type f -exec stat $__dc "$__df" {} + 2>/dev/null
+  return 0
 }
 __t_grep() {
   __t_root "$1" || return $?

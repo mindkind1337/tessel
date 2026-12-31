@@ -8304,6 +8304,8 @@ const sidebarProjects = stableComputed(() =>
       panes,
       copies,
       worktrees: (gitKeyOf(w) && wsWorktrees[gitKeyOf(w)]) || [],
+      // Its folder's Markdown files line (not a Live Share host's project).
+      docsRoot: liveShare.isGuestWs(w) ? null : gitKeyOf(w) || null,
       ...(w.remote ? { remote: { host: remoteHostLabel(w.remote.hostId), path: w.remote.path, ...remoteHostWho(w.remote.hostId) } } : {}),
       ...(w.group ? { repoCount: w.group.repos.length } : {}),
       // Live Share: the project you share ('host', with who is connected
@@ -8541,6 +8543,13 @@ function sleepPanes(ids) {
         ? t('app.sleep.asleepOne', '1 agent asleep. Open a pane to wake it.')
         : t('app.sleep.asleep', '{{count}} agents asleep. Open a pane to wake it.', { count: slept })
     )
+}
+// A Markdown file of the sidebar: its project comes up, the file in its editor.
+function openProjectDoc(wsId, file) {
+  const ws = wsById(wsId)
+  if (!ws || !file) return
+  if (ws.id !== currentWsId.value) selectWorkspace(ws.id)
+  openInTesselEditor({ file, ws })
 }
 function copyText(text) {
   if (!text) return
@@ -16270,6 +16279,7 @@ onBeforeUnmount(() => {
         @mark-unread="markPaneUnread"
         @sleep="sleepPanes"
         @copy="copyText"
+        @open-doc="openProjectDoc"
         @reveal="revealFolder"
         @delete-task="deleteTask"
         @review-task="openReview"

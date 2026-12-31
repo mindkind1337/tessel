@@ -230,6 +230,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   hideDefaultBranchWorkspace: false,
   // The sidebar's agent rows: the task (board card) line under each name.
   hideAgentTaskLine: false,
+  // The Markdown files line under each project, and the projects whose line
+  // is unfolded (project group keys).
+  sidebarDocs: true,
+  sidebarOpenDocs: [],
+  sidebarDocsSort: 'modified', // 'modified' | 'created' | 'name'
   sidebarFilterRepoIds: [],
   sidebarCollapsedGroups: [],
   // Your own groups of projects in the sidebar: [{ id, name, projectIds }].
@@ -416,6 +421,7 @@ const fresh = () => ({
   agentTerminalWorkspaceRules: {},
   hiddenUsageProviders: [],
   toolbarHidden: [],
+  sidebarOpenDocs: [],
   sidebarFilterRepoIds: [],
   sidebarCollapsedGroups: [],
   sidebarFolders: [],
@@ -511,6 +517,7 @@ export function loadSettings(saved) {
       continue
     }
     if (
+      key === 'sidebarOpenDocs' ||
       key === 'sidebarFilterRepoIds' ||
       key === 'sidebarCollapsedGroups' ||
       key === 'sidebarExpandedBranches' ||

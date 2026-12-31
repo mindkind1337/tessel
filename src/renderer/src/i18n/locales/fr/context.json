@@ -102,7 +102,7 @@
       "hidden_other": "{{n}} autres éléments non affichés"
     },
     "note": {
-      "memory": "200 premières lignes",
+      "memory": "200 premières lignes ou 25 Ko",
       "truncated": "coupé à sa taille limite",
       "onDemand": "chargé seulement au besoin, non compté",
       "import": "importé",

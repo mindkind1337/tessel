@@ -531,7 +531,8 @@ export const DEFAULT_SIDEBAR_OPTIONS = Object.freeze({
   expandedBranches: [], // projects whose hidden-worktrees line is unfolded
   shownWorktrees: {}, // project group key -> the worktree paths you chose to show
   dismissedWorktreeLines: [], // projects whose hidden-worktrees line you closed for good
-  openWorktreeGroups: {} // project group key -> folders of its line shown in full (not kept)
+  openWorktreeGroups: {}, // project group key -> folders of its line shown in full (not kept)
+  showDocs: false // a Markdown files line under each project (its docsRoot)
 })
 
 // The sidebar's project filter (an empty one shows every project) with a
@@ -613,6 +614,7 @@ export function buildSidebarRows(projects, options = {}, now = Date.now()) {
       const preview = open ? hiddenWorktreesPreview(g.worktrees.inbox, (opts.openWorktreeGroups || {})[key]) : { groups: [], moreGroups: 0 }
       rows.push({ type: 'others', key: `${key}:others`, groupKey: key, project: g.project, count: g.worktrees.inbox.length, open, ...preview }) // i18n-ignore
     }
+    if (opts.showDocs && g.project.docsRoot) rows.push({ type: 'docs', key: `${key}:docs`, groupKey: key, project: g.project }) // i18n-ignore
   }
   // Your groups of projects: a row for each, then its projects (folded: only
   // the row). A group stands where its first project is; a project in no group

@@ -245,6 +245,9 @@ const api = {
   openPdf: (file) => ipcRenderer.invoke('files:openPdf', file),
   // A project's files for Jump to file: root -> { ok, files, truncated }.
   listFiles: (root) => ipcRenderer.invoke('files:list', root),
+  // A project's Markdown files: { root } -> { ok, files: [{ rel, path?, hostPath?,
+  // size, mtimeMs, createdMs, memory?, limits? }], total }.
+  listProjectDocs: (q) => ipcRenderer.invoke('projectDocs:list', { root: q && q.root }),
   openImageExternally: (file) => ipcRenderer.invoke('images:openExternal', file),
   openInstallLog: (file) => ipcRenderer.invoke('install:openLog', file),
   showInstallLog: (file) => ipcRenderer.invoke('install:showLog', file),

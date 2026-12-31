@@ -11142,6 +11142,82 @@ body.osb-project-dragging * {
   border-left: 1px solid var(--border);
 }
 
+/* A project's Markdown files (ProjectDocs.vue). */
+.osb-docs-over,
+.osb-doc-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn);
+}
+
+.osb-docs-sort {
+  display: flex;
+  gap: 10px;
+  padding: 2px 6px 3px;
+}
+
+.osb .osb-docs-sort .osb-link {
+  color: var(--wts-muted);
+  font-size: 10.5px;
+}
+
+.osb .osb-docs-sort .osb-link.on {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.osb .osb-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.osb .osb-doc:hover,
+.osb .osb-doc:focus-visible {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  outline: none;
+}
+
+.osb-doc-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.osb-doc-line svg,
+.osb-doc-warn svg {
+  flex: none;
+}
+
+.osb-doc-dates,
+.osb-doc-warn {
+  padding-left: 18px;
+  font-size: 10.5px;
+}
+
+.osb-doc-dates {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  color: var(--wts-muted);
+}
+
+.osb-doc-dates > span {
+  white-space: nowrap;
+}
+
 .osb-wt-group {
   padding: 3px 0;
 }

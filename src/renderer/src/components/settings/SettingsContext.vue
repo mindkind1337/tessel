@@ -201,7 +201,7 @@ const itemLabel = (item) => {
 }
 const noteText = (note) =>
   ({
-    memory: t('context.note.memory', 'first 200 lines'),
+    memory: t('context.note.memory', 'first 200 lines or 25 KB'),
     truncated: t('context.note.truncated', 'cut to its size limit'),
     onDemand: t('context.note.onDemand', 'loaded only when relevant, not counted'),
     import: t('context.note.import', 'imported'),

@@ -16,6 +16,14 @@ How to lay out your terminals and agents, and how Tessel keeps your projects.
 - **Groups of projects**: put projects of the same kind in a group of your own
   (**Group** in a project's menu): a folding row with the projects under it, to
   make room in the sidebar. Groups are saved with your settings.
+- **Markdown files of each project**: a folded line under a project lists its `.md`
+  files, with when each was modified and created (as this disk knows it), sorted by
+  either or by name; a click opens one. Claude's memory of the project (`MEMORY.md`)
+  comes first. A warning shows when a file is over what its agent takes in: Claude
+  Code's `MEMORY.md` (200 lines or 25 KB) and `CLAUDE.md`, Codex's `AGENTS.md`
+  (32 KiB in all), Antigravity's rules. Hover it for the limit, by model where it
+  depends on the model. Also on SSH hosts, once connected. Turn the line off in the
+  sidebar's options menu.
 - **Git branches in the sidebar**: a project's other worktrees are listed under
   one folded "N other branches" line; an agent can work in its own copy (its
   own worktree and branch) so two agents never overwrite each other.

@@ -4,7 +4,7 @@
 //                CLAUDE.local.md and .claude/CLAUDE.md in the project folder
 //                and every folder above it; .claude/rules/*.md; the files
 //                they import (@path, 5 levels); its auto memory (MEMORY.md,
-//                the first 200 lines). A rule with `paths:` loads only for
+//                the first 200 lines or 25 KB). A rule with `paths:` loads only for
 //                those files: listed, not counted.
 //   Codex        $CODEX_HOME/AGENTS.override.md or AGENTS.md; the same in each
 //                folder from the git root down to the project folder, 32 KiB
@@ -42,6 +42,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { RULE_START, RULE_END } from '../agentMemory'
 import { chatPathProblem } from '../../shared/chatFileLinks'
+import { CLAUDE_MEMORY_LINES, CLAUDE_MEMORY_BYTES, CODEX_PROJECT_BYTES } from '../../shared/memoryLimits'
 
 export const RULE_AGENTS = ['claude', 'codex', 'gemini', 'antigravity', 'qwen', 'opencode', 'copilot', 'cursor', 'kimi', 'cline']
 export const MAX_FILE_BYTES = 256 * 1024
@@ -61,8 +62,6 @@ const MAX_LINK_HOPS = 8
 const MAX_GIT_DEPTH = 3
 const MAX_UP = 12
 const MAX_DIR_FILES = 50
-const CODEX_PROJECT_BYTES = 32 * 1024
-const MEMORY_LINES = 200
 
 // Claude Code's folder name for a project: every other character than a
 // letter or digit becomes "-" (C:\Tessel -> C--Tessel).
@@ -108,7 +107,7 @@ export function rulesCandidates(agent, { home = os.homedir(), env = process.env,
         }
         project(path.join(root, '.claude', 'rules'), { dir: true, ext: ['.md'], imports: true })
         const memory = (d) => path.join(config, 'projects', claudeProjectSlug(d), 'memory', 'MEMORY.md')
-        project(memory(cwd), { lines: MEMORY_LINES, memory: true, pick: gitRoot && gitRoot !== cwd ? [memory(cwd), memory(gitRoot)] : null })
+        project(memory(cwd), { lines: CLAUDE_MEMORY_LINES, bytes: CLAUDE_MEMORY_BYTES, memory: true, pick: gitRoot && gitRoot !== cwd ? [memory(cwd), memory(gitRoot)] : null })
       }
       break
     }
@@ -439,7 +438,7 @@ export const readBudget = () => ({ ...READ_BUDGET, imports: IMPORT_LIMIT, seen: 
 
 // -> [{ id, path, scope, text, loaded, note, tessel?, count? }] for one
 // agent: the files that exist, in the order the agent reads them. note:
-// 'memory' (first 200 lines), 'truncated' (cut to a size limit), 'onDemand'
+// 'memory' (first 200 lines or 25 KB), 'truncated' (cut to a size limit), 'onDemand'
 // (loaded only when relevant), 'import' (imported by another file),
 // 'outside' (an import outside the project, not followed), 'skipped' (an
 // import not followed: not text, a credentials file, a network path),
@@ -511,6 +510,10 @@ export async function readRules(agent, opts = {}, reader = createFileReader()) {
         text = lines.slice(0, cand.lines).join('\n')
         finalNote = 'memory'
       } else finalNote = finalNote || 'memory'
+      if (cand.bytes && Buffer.byteLength(text) > cand.bytes) {
+        text = Buffer.from(text).subarray(0, cand.bytes).toString('utf8')
+        finalNote = 'memory'
+      }
     }
     if (cand.budget === 'codex') {
       const bytes = Buffer.byteLength(text)
