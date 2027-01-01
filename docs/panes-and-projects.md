@@ -58,7 +58,10 @@ a task's copy are in no group, and the instruction stays on this computer.
 
 The left sidebar groups workspaces by project folder; drag projects to put them in your
 order (or Alt+Up / Alt+Down on one), and fold or open them all at once with the button at
-the top of the list. Switching never stops a running shell or agent, and everything (layout,
+the top of the list. With many projects, the magnifying glass next to it opens a search
+field: type part of a name (of a project, its folder, its SSH host or its group) and only
+those projects stay listed; Enter goes to the first one, Esc empties the field then closes
+it. Switching never stops a running shell or agent, and everything (layout,
 panes, conversations, tasks, terminal output) is restored on the next launch.
 
 ## Sleep

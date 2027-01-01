@@ -6,6 +6,7 @@ import {
   paneDotState,
   buildProjectCards,
   buildSidebarRows,
+  projectMatchesSearch,
   cardStatus,
   summarizeAgents,
   buildSummaryAgentGroups,
@@ -368,4 +369,30 @@ it('a project that comes by itself joins a set project filter; with none set, ev
   expect(filterWithProject(['a', 'live'], 'live', true)).toEqual(['a', 'live'])
   expect(filterWithProject([], 'live', true)).toEqual([])
   expect(filterWithProject(['a', 'live'], 'live', false)).toEqual(['a'])
+})
+
+describe('project search', () => {
+  const ps = [
+    { id: 'a', name: 'Élan Shop', cwd: 'C:/work/shop-api', panes: [], copies: [] },
+    { id: 'b', name: 'Docs', cwd: 'C:/work/docs', panes: [], copies: [], remote: { host: 'prod-box' } },
+    { id: 'c', name: 'Game', cwd: 'C:/work/game', panes: [], copies: [] }
+  ]
+  const names = (o) => buildSidebarRows(ps, o).filter((r) => r.type === 'header').map((r) => r.label)
+  it('matches name, folder, host, without case or accents, every word', () => {
+    expect(projectMatchesSearch(ps[0], 'elan')).toBe(true)
+    expect(projectMatchesSearch(ps[0], 'shop api')).toBe(true)
+    expect(projectMatchesSearch(ps[0], 'shop docs')).toBe(false)
+    expect(projectMatchesSearch(ps[1], 'PROD')).toBe(true)
+    expect(projectMatchesSearch(ps[2], '  ')).toBe(true)
+  })
+  it('lists only the projects found, inside a folded group too, with the group name', () => {
+    expect(names({ search: 'ga' })).toEqual(['Game'])
+    expect(names({ search: '' })).toEqual(['Élan Shop', 'Docs', 'Game'])
+    const o = { folders: [{ id: 'f', name: 'Clients', projectIds: ['a', 'c'] }, { id: 'e', name: 'Empty', projectIds: [] }], collapsedGroups: ['folder:f'] }
+    expect(names(o)).toEqual(['Docs'])
+    expect(names({ ...o, search: 'client' })).toEqual(['Élan Shop', 'Game'])
+    const rows = buildSidebarRows(ps, { ...o, search: 'game' })
+    expect(rows.filter((r) => r.type === 'folder').map((r) => [r.label, r.collapsed])).toEqual([['Clients', false]])
+    expect(names({ search: 'ga', filterRepoIds: ['a'] })).toEqual([])
+  })
 })

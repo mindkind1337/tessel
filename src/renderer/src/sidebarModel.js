@@ -532,8 +532,29 @@ export const DEFAULT_SIDEBAR_OPTIONS = Object.freeze({
   shownWorktrees: {}, // project group key -> the worktree paths you chose to show
   dismissedWorktreeLines: [], // projects whose hidden-worktrees line you closed for good
   openWorktreeGroups: {}, // project group key -> folders of its line shown in full (not kept)
-  showDocs: false // a Markdown files line under each project (its docsRoot)
+  showDocs: false, // a Markdown files line under each project (its docsRoot)
+  search: '' // words typed in the search field: only the projects they name (not kept)
 })
+
+// What the search field compares: no case, no accent, single spaces.
+export function searchText(v) {
+  return String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Whether a project answers a search: every word typed is in its name, its
+// folder's name, its SSH host or the name of your group of projects it is in.
+export function projectMatchesSearch(project, search, folderName = '') {
+  const words = searchText(search).split(' ').filter(Boolean)
+  if (!words.length) return true
+  const path = String(project.cwd || project.path || '')
+  const text = searchText([project.name, path.split(/[\\/]/).filter(Boolean).pop(), project.remote && (project.remote.label || project.remote.host), folderName].filter(Boolean).join(' '))
+  return words.every((w) => text.includes(w))
+}
 
 // The sidebar's project filter (an empty one shows every project) with a
 // project that came by itself, or without one that went.
@@ -566,7 +587,12 @@ export function buildSidebarRows(projects, options = {}, now = Date.now()) {
   const dismissed = new Set(opts.dismissedWorktreeLines || [])
   const names = Object.fromEntries(projects.map((p) => [p.id, p.name]))
   const cmp = compareCards(opts.sortBy, names)
-  const shown = projects.filter((p) => !filter.size || filter.has(p.id))
+  const searching = !!searchText(opts.search)
+  const folderNames = new Map()
+  for (const f of opts.folders || []) for (const id of f.projectIds || []) if (!folderNames.has(id)) folderNames.set(id, f.name)
+  const shown = projects.filter(
+    (p) => (!filter.size || filter.has(p.id)) && (!searching || projectMatchesSearch(p, opts.search, folderNames.get(p.id)))
+  )
   const groups = shown.map((project, index) => {
     const cards = buildProjectCards(project, now)
     cards.forEach((c, i) => (c.order = i))
@@ -624,8 +650,10 @@ export function buildSidebarRows(projects, options = {}, now = Date.now()) {
   const doneFolders = new Set()
   const folderRow = (f, members) => {
     const key = `folder:${f.id}` // i18n-ignore
-    rows.push({ type: 'folder', key, folder: f, label: f.name, count: members.length, collapsed: collapsed.has(key) })
-    return !collapsed.has(key)
+    // A search looks inside a folded group: what it found is shown.
+    const folded = collapsed.has(key) && !searching
+    rows.push({ type: 'folder', key, folder: f, label: f.name, count: members.length, collapsed: folded })
+    return !folded
   }
   for (const g of groups) {
     const f = folderOf.get(g.project.id)
@@ -639,6 +667,7 @@ export function buildSidebarRows(projects, options = {}, now = Date.now()) {
     if (folderRow(f, members)) for (const m of members) emitProject(m, f.id)
   }
   // A group with no project yet is still shown: it is where you put some.
+  if (searching) return rows
   for (const f of opts.folders || []) {
     if (doneFolders.has(f.id) || (f.projectIds || []).some((id) => projects.some((p) => p.id === id))) continue
     folderRow(f, [])

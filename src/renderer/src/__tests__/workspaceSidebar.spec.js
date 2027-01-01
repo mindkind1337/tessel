@@ -92,6 +92,25 @@ describe('left sidebar', () => {
     w.unmount()
   })
 
+  it('searches projects by name from the header button; Esc empties then closes', async () => {
+    const w = mountSidebar()
+    expect(w.find('[data-test="sidebar-search"]').exists()).toBe(false)
+    await w.find('[data-test="sidebar-search-toggle"]').trigger('click')
+    const input = () => w.find('[data-test="sidebar-search"]')
+    await input().setValue('dóc')
+    expect(w.findAll('.osb-section-label').map((x) => x.text())).toEqual(['Docs'])
+    await input().trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('select').at(-1)).toEqual(['ws2'])
+    await input().setValue('zzz')
+    expect(w.findAll('.osb-section-label')).toHaveLength(0)
+    expect(w.find('[data-test="sidebar-search-empty"]').text()).toBe('No project matches "zzz".')
+    await input().trigger('keydown', { key: 'Escape' })
+    expect(w.findAll('.osb-section-label')).toHaveLength(2)
+    expect(input().exists()).toBe(true)
+    await input().trigger('keydown', { key: 'Escape' })
+    expect(input().exists()).toBe(false)
+  })
+
   it('folds every project with the header button, then opens them all; not offered in the flat list', async () => {
     const w = mountSidebar()
     const btn = () => w.find('[data-test="sidebar-fold-all"]')

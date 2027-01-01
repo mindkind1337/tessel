@@ -32,6 +32,7 @@ import {
   Moon,
   Pencil,
   Plus,
+  Search,
   SlidersHorizontal,
   SquareTerminal,
   StickyNote,
@@ -137,6 +138,27 @@ const emit = defineEmits([
 // --- Options (persisted in settings, Orca's defaults) -------------------------
 // Folders of a hidden-worktrees line shown in full: project group key -> keys.
 const openWorktreeGroups = ref({})
+// The search field under the header (its button opens it): only the projects
+// whose name holds what you type. Never kept: closed, every project is back.
+const searchOpen = ref(false)
+const projectSearch = ref('')
+const searchEl = ref(null)
+function toggleSearch() {
+  searchOpen.value = !searchOpen.value
+  projectSearch.value = ''
+  if (searchOpen.value) nextTick(() => searchEl.value?.focus())
+}
+// Esc empties the field, then closes it.
+function onSearchEsc() {
+  if (projectSearch.value) projectSearch.value = ''
+  else searchOpen.value = false
+}
+// Enter goes to the first project found.
+function onSearchEnter() {
+  const first = rows.value.find((r) => r.type === 'header' && r.project)
+  if (first) emit('select', first.project.id)
+}
+const searchNoMatch = computed(() => t('sidebar.searchNoMatch', 'No project matches "{{query}}".', { query: projectSearch.value.trim() }))
 const options = computed(() => ({
   groupBy: settings.sidebarGroupBy,
   sortBy: settings.sidebarSortBy,
@@ -151,7 +173,8 @@ const options = computed(() => ({
   shownWorktrees: settings.sidebarShownWorktrees,
   dismissedWorktreeLines: settings.sidebarDismissedWorktreeLines,
   openWorktreeGroups: openWorktreeGroups.value,
-  showDocs: settings.sidebarDocs
+  showDocs: settings.sidebarDocs,
+  search: projectSearch.value
 }))
 const rows = computed(() => buildSidebarRows(props.projects, options.value, props.now))
 const grouped = computed(() => settings.sidebarGroupBy !== 'none')
@@ -166,8 +189,9 @@ function toggleGroup(key) {
   settings.sidebarCollapsedGroups = list.includes(key) ? list.filter((k) => k !== key) : [...list, key]
 }
 // No workspace to list: folded projects and groups that hold some are not that.
+const nothingFound = computed(() => !!projectSearch.value.trim() && !rows.value.some((r) => r.type === 'header'))
 const nothingMatches = computed(
-  () => props.projects.length > 0 && !rows.value.some((r) => r.type === 'card' || (r.collapsed && r.count > 0))
+  () => !nothingFound.value && props.projects.length > 0 && !rows.value.some((r) => r.type === 'card' || (r.collapsed && r.count > 0))
 )
 // The header's button: folds every project at once, or opens them all again
 // once none is open.
@@ -1392,8 +1416,6 @@ defineExpose({
     data-worktree-sidebar=""
   >
     <template v-if="!collapsed">
-      <!-- No search box of its own: the toolbar's command box (Ctrl+Shift+P)
-           finds worktrees and browser tabs too. -->
       <!-- SidebarHeader: section title and actions. -->
       <div class="osb-header">
         <span class="osb-header-title" :data-sidebar-section-title="grouped ? 'projects' : 'workspaces'">{{
@@ -1408,6 +1430,19 @@ defineExpose({
             @click="emit('activity', 'workspace')"
           >
             <Bell :size="14" :stroke-width="2.25" aria-hidden="true" />
+          </button>
+          <button
+            v-if="grouped && projects.length"
+            type="button"
+            class="osb-icon-btn"
+            :class="{ on: searchOpen }"
+            :aria-label="t('sidebar.searchProjects', 'Search projects')"
+            :title="t('sidebar.searchProjects', 'Search projects')"
+            :aria-pressed="searchOpen"
+            data-test="sidebar-search-toggle"
+            @click="toggleSearch"
+          >
+            <Search :size="14" :stroke-width="2.25" aria-hidden="true" />
           </button>
           <button
             v-if="grouped && projects.length"
@@ -1453,6 +1488,33 @@ defineExpose({
             <Plus :size="14" :stroke-width="2.25" aria-hidden="true" />
           </button>
         </div>
+      </div>
+
+      <div v-if="searchOpen && grouped" class="osb-search">
+        <Search :size="13" :stroke-width="2.25" aria-hidden="true" />
+        <input
+          ref="searchEl"
+          v-model="projectSearch"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          :placeholder="t('sidebar.searchPlaceholder', 'Project name')"
+          :aria-label="t('sidebar.searchProjects', 'Search projects')"
+          data-test="sidebar-search"
+          @keydown.esc.stop.prevent="onSearchEsc"
+          @keydown.enter.prevent="onSearchEnter"
+        />
+        <button
+          v-if="projectSearch"
+          type="button"
+          class="osb-search-clear"
+          :aria-label="t('sidebar.searchClear', 'Clear the search')"
+          :title="t('sidebar.searchClear', 'Clear the search')"
+          data-test="sidebar-search-clear"
+          @click="((projectSearch = ''), searchEl && searchEl.focus())"
+        >
+          <X :size="12" :stroke-width="2.25" aria-hidden="true" />
+        </button>
       </div>
 
       <!-- WorktreeList -->
@@ -1780,6 +1842,7 @@ defineExpose({
             </div>
           </div>
         </template>
+        <div v-if="nothingFound" class="osb-empty" data-test="sidebar-search-empty" v-text="searchNoMatch"></div>
         <div v-if="nothingMatches" class="osb-empty">
           {{ t('sidebar.noMatch', 'No workspaces match these filters.') }}
           <button v-if="filterBadge.count" type="button" class="osb-link" data-test="sidebar-empty-clear" @click="clearFilters">

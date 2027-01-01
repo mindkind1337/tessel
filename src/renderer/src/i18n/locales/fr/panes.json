@@ -369,6 +369,10 @@
     "collapseGroup": "Réduire {{name}}",
     "cancel": "Annuler",
     "noMatch": "Aucun espace de travail ne correspond à ces filtres.",
+    "searchProjects": "Chercher un projet",
+    "searchPlaceholder": "Nom du projet",
+    "searchClear": "Effacer la recherche",
+    "searchNoMatch": "Aucun projet ne correspond à « {{query}} ».",
     "expand": "Développer la barre latérale",
     "rail": {
       "waiting": "Un agent vous attend",
