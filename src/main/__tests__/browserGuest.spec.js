@@ -1541,9 +1541,15 @@ describe('what sites may use (sitePermissions.js)', () => {
     expect(site.request).not.toHaveBeenCalled()
   })
 
-  it('a page that is no pane of ours (a sign-in popup) is refused; the mouse is not held while an agent drives', () => {
+  it("in a page an agent drives, your own click still lets the page hold the mouse", () => {
+    const t = setup({ sitePermissions: fakeSite(), agentControlsPage: () => true, agentActsOnPage: () => false })
+    t.bg.browserSession()
+    expect(ask(t.ses, t.attach(), 'pointerLock')).toHaveBeenCalledWith(true)
+  })
+
+  it("a page that is no pane of ours (a sign-in popup) is refused; the mouse is not held for an agent's click", () => {
     const site = fakeSite()
-    const t = setup({ sitePermissions: site, agentControlsPage: () => true })
+    const t = setup({ sitePermissions: site, agentControlsPage: () => true, agentActsOnPage: () => true })
     t.bg.browserSession()
     const popup = { id: 50, isDestroyed: () => false, getURL: () => 'https://page.test/' }
     expect(ask(t.ses, popup, 'media', { mediaTypes: ['audio'] })).toHaveBeenCalledWith(false)

@@ -343,8 +343,9 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (asks && wc && !wc.isDestroyed() && pageById(wc.id)) {
         // The mouse held by a page (a game, a 3D view), as in Chrome: Escape
-        // gives it back. Not to a page an agent drives.
-        if (permission === 'pointerLock') return callback(agentControlsPage(wc.id) !== true)
+        // gives it back. Not for an agent's own click: yours still gets it in a
+        // page an agent drives (its badge stays long after its last action).
+        if (permission === 'pointerLock') return callback(!(agentControlsPage(wc.id) === true && agentActsOnPage(wc.id)))
         if (kindsOf(permission, details)) return sitePermissions.request(wc, permission, callback, details)
       }
       const ok = GRANTED_PERMISSIONS.has(permission)
