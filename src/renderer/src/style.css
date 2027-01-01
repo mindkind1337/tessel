@@ -10644,32 +10644,48 @@ body.explorer-sash-dragging * {
   padding: 0 8px;
 }
 
+/* The same box as the toolbar's search (.tb-command). */
 .osb-search {
   display: flex;
-  height: 28px;
+  height: 26px;
   min-width: 0;
   margin: 4px 8px 2px;
   align-items: center;
-  gap: 6px;
-  padding: 0 6px 0 8px;
-  border: 1px solid var(--wts-border, color-mix(in srgb, var(--wts-muted) 30%, transparent));
-  border-radius: 6px;
-  color: var(--wts-muted);
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text-dim);
+  font-size: 12px;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
 }
 
+.osb-search:hover,
 .osb-search:focus-within {
-  border-color: var(--accent, var(--wts-fg));
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 
-.osb-search input {
+.osb .osb-search input {
   min-width: 0;
+  height: 100%;
   flex: 1;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--wts-fg);
+  box-shadow: none;
+  color: var(--text);
   font: inherit;
   font-size: 12px;
+}
+
+.osb .osb-search input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
 }
 
 .osb-search-clear {
