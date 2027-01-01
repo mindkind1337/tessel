@@ -933,6 +933,8 @@ function subscribe(api) {
   }
   on('onAgentControl', (ev) => {
     agentControl.value = ev.active ? { agent: String(ev.agent || '').slice(0, 60) } : null
+    // Its tab above the panes says so too (ViewTabs.vue); never saved.
+    props.node.agentDriving = ev.active ? String(ev.agent || '').slice(0, 60) || true : false
     keepIfNeeded()
   })
   on('onSiteState', onSiteState)
@@ -956,6 +958,7 @@ function stopAgent() {
     .then((ok) => {
       if (!ok) return
       agentControl.value = null
+      props.node.agentDriving = false
       if (ctx.toast) ctx.toast(t('browser.agent.stopped', 'Agents can no longer drive this page. Close it and open a new one to let them again.'), { timeout: 6000 })
     })
     .catch(() => {})

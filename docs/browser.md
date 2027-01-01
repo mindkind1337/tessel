@@ -15,6 +15,10 @@ sign-in popup (Google, GitHub, Microsoft…) opens as a small window of its own 
 result back to the page, as in a browser, also in a page an agent opened or drives when the
 click is yours.
 
+While an agent uses a page, its tab above the panes shows a blinking robot in place of the
+globe and a coloured line under it, and says which agent on hover; the page's own bar has
+the agent's name and **Stop**.
+
 A page prints only right after your own click (a page that prints by itself when it loads no
 longer opens the print dialog); right-click > **Print…** prints any page.
 

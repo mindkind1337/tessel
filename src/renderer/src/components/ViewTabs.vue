@@ -6,7 +6,7 @@
 // Terminal tab, and in the header of the editor or browser on screen, so it
 // is always the one line at the top: Terminal first, always.
 import { computed, inject } from 'vue'
-import { Globe, Plus, ScrollText, SquareTerminal, X } from 'lucide-vue-next'
+import { Bot, Globe, Plus, ScrollText, SquareTerminal, X } from 'lucide-vue-next'
 import { t } from '../i18n'
 import { docPathOf, samePath, pathKey } from '../editor/editorTabs'
 import { docs } from '../editor/documents'
@@ -80,7 +80,10 @@ function browserTab(leaf) {
   }
   const url = leaf.url && leaf.url !== BLANK_URL ? leaf.url : ''
   const label = leaf.title || (url && hostOf(url)) || t('app.viewTabs.browser', 'Browser')
-  return { key: leaf.id, id: leaf.id, path: null, kind: 'browser', label, hint: hostHint(leaf, url ? displayUrl(url) : label), leaf, host: !!hostOf2(leaf) }
+  // An agent drives the page (BrowserPane.vue onAgentControl): said on its tab.
+  const agent = leaf.agentDriving ? (typeof leaf.agentDriving === 'string' ? t('browser.agent.controlling', '{{agent}} is driving', { agent: leaf.agentDriving }) : t('browser.agent.controllingAnon', 'Agent driving')) : ''
+  const hint = hostHint(leaf, url ? displayUrl(url) : label)
+  return { key: leaf.id, id: leaf.id, path: null, kind: 'browser', label, hint: agent ? `${agent}\n${hint}` : hint, leaf, host: !!hostOf2(leaf), agent }
 }
 function groupHint(g) {
   const lines = [g.name, g.count === 1 ? t('app.status.paneOne', '1 pane') : t('app.status.panes', '{{count}} panes', { count: g.count })]
@@ -158,7 +161,7 @@ function onAuxClick(e, tab) {
     <template v-for="(tab, i) in tabs" :key="tab.key">
     <div
       class="view-tab"
-      :class="[tab.kind, { active: isActive(tab), preview: tab.preview, dirty: tab.dirty, deleted: tab.deleted, failed: tab.failed, host: tab.host, group: tab.group }]"
+      :class="[tab.kind, { driven: !!tab.agent, active: isActive(tab), preview: tab.preview, dirty: tab.dirty, deleted: tab.deleted, failed: tab.failed, host: tab.host, group: tab.group }]"
       role="tab"
       tabindex="0"
       data-test="view-tab"
@@ -181,6 +184,9 @@ function onAuxClick(e, tab) {
       <svg v-else-if="tab.kind === 'editor'" class="view-tab-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
+      <span v-else-if="tab.agent" class="view-tab-agent" role="img" data-test="view-tab-agent" :aria-label="tab.agent">
+        <Bot :size="14" aria-hidden="true" />
+      </span>
       <Globe v-else class="view-tab-icon" :size="14" aria-hidden="true" />
       <input
         v-if="isEditing(tab)"
@@ -424,6 +430,29 @@ function onAuxClick(e, tab) {
 .view-tab:hover .view-tab-close,
 .view-tab.active .view-tab-close {
   visibility: visible;
+}
+/* An agent is using this page: its icon is a robot in the accent colour,
+   breathing, and a line of that colour runs under the tab. */
+.view-tab-agent {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--accent);
+  animation: view-tab-agent 1.6s ease-in-out infinite;
+}
+.view-tab.driven {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+@keyframes view-tab-agent {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-tab-agent {
+    animation: none;
+  }
 }
 .view-tab-note.on {
   visibility: visible;

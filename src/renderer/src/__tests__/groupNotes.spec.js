@@ -228,6 +228,17 @@ describe('a group instruction: on screen', () => {
     expect(w.emitted('select')).toBeUndefined()
   })
 
+  it('a browser tab says when an agent drives its page', () => {
+    const page = (id, extra) => ({ type: 'leaf', id, kind: 'browser', url: 'https://example.com/', title: 'Example', ...extra })
+    const w = mount(ViewTabs, { props: { leaves: [page('b1', { agentDriving: 'Ada' }), page('b2'), page('b3', { agentDriving: true })], shown: 'b2' } })
+    const tabs = w.findAll('[data-test="view-tab"]').slice(1)
+    expect(tabs.map((x) => x.classes().includes('driven'))).toEqual([true, false, true])
+    expect(tabs.map((x) => x.find('[data-test="view-tab-agent"]').exists())).toEqual([true, false, true])
+    expect(tabs[0].attributes('title')).toBe('Ada is driving\nhttps://example.com/')
+    expect(tabs[1].attributes('title')).toBe('https://example.com/')
+    expect(tabs[2].attributes('title')).toContain('Agent driving')
+  })
+
   it('the dialog saves what is typed, removes it, or cancels', async () => {
     const w = mount(GroupNoteDialog, { props: { name: 'Docs', note: 'Only the docs.', agents: 2 }, attachTo: document.body })
     await nextTick()
