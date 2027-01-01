@@ -46,6 +46,14 @@ Panes in the other groups keep running, agents of different groups still write t
 other, and the groups come back on the next launch. Removing a group (the **×** on
 its tab) asks first and closes nothing: its panes go to the first group.
 
+**An instruction per group.** The scroll button on a group's tab lets you write an
+instruction for its agents once ("work only on this part, leave the rest alone"). Tessel
+gives it to every agent of the group, then to an agent that joins the group or starts a new
+conversation; saving it again gives it again. An agent in a team reads it with its team
+messages, another one has it typed once it is quiet. The button is lit while a group has
+one; an empty instruction removes it, and its agents are told it no longer holds. Agents in
+a task's copy are in no group, and the instruction stays on this computer.
+
 ## Workspaces and projects
 
 The left sidebar groups workspaces by project folder; drag projects to put them in your

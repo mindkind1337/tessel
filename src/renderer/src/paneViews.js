@@ -94,10 +94,55 @@ export function gridKey(ws, leaf) {
 export function savedPaneGroups(v) {
   if (!v || typeof v !== 'object' || !Array.isArray(v.list)) return null
   const name = (n) => (typeof n === 'string' ? n.trim().slice(0, 60) : '')
+  const noted = (o, key, note) => (cleanGroupNote(note) ? { ...o, [key]: cleanGroupNote(note) } : o)
   const list = []
-  for (const g of v.list.slice(0, 50)) if (g && typeof g.id === 'string' && PANE_GROUP_ID.test(g.id) && !list.some((x) => x.id === g.id)) list.push({ id: g.id, name: name(g.name) })
+  for (const g of v.list.slice(0, 50)) if (g && typeof g.id === 'string' && PANE_GROUP_ID.test(g.id) && !list.some((x) => x.id === g.id)) list.push(noted({ id: g.id, name: name(g.name) }, 'note', g.note))
   if (!list.length) return null
-  return { main: name(v.main), list, shown: list.some((g) => g.id === v.shown) ? v.shown : '' }
+  return noted({ main: name(v.main), list, shown: list.some((g) => g.id === v.shown) ? v.shown : '' }, 'mainNote', v.mainNote)
+}
+
+// --- A group's instruction ----------------------------------------------------------
+// What the user wrote once for a group's agents (ws.paneGroups.mainNote for
+// the first group, a list entry's note for the others): Tessel gives it to
+// each agent of the group, and again to one that joins it or starts a new
+// conversation (App.vue syncGroupNotes). Kept on this computer only: never in
+// the settings copied to another one (syncSchema.js), whose words would then
+// reach agents here as the user's.
+export const GROUP_NOTE_MAX = 2000
+export function cleanGroupNote(v) {
+  if (typeof v !== 'string') return ''
+  return v
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ')
+    .trim()
+    .slice(0, GROUP_NOTE_MAX)
+}
+export function paneGroupNote(ws, id) {
+  if (!hasPaneGroups(ws)) return ''
+  if (!id) return cleanGroupNote(ws.paneGroups.mainNote)
+  const g = groupList(ws).find((x) => x.id === id)
+  return g ? cleanGroupNote(g.note) : ''
+}
+// Which instruction an agent was given: its group and a digest of the words.
+export function groupNoteKey(id, note) {
+  if (!note) return ''
+  let h = 5381
+  for (let i = 0; i < note.length; i++) h = ((h << 5) + h + note.charCodeAt(i)) >>> 0
+  return `${id || 'main'}:${note.length}:${h.toString(36)}`
+}
+// What an agent must hear now. told: what it was last given ({ key, session }:
+// its conversation then, '' when not known yet), wanted: its group's key now
+// ('' for no instruction), sessionId: its conversation now. -> null (nothing
+// changes) or { say: 'set' | 'gone' | null, told } (told: the mark to keep,
+// null for none). Given again in a conversation that is not the one that had it.
+export function groupNoteStep(told, wanted, sessionId) {
+  const had = told && typeof told.key === 'string' && told.key ? told : null
+  const session = typeof sessionId === 'string' ? sessionId : ''
+  if (!wanted) return had ? { say: 'gone', told: null } : null
+  if (!had || had.key !== wanted) return { say: 'set', told: { key: wanted, session } }
+  if (!session || had.session === session) return null
+  return { say: had.session ? 'set' : null, told: { key: wanted, session } }
 }
 
 // The tree with only the panes `keep` accepts: a split left with one child

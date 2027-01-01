@@ -23,7 +23,7 @@ import { listsChildren } from './agentChildrenFeed'
 import { createProjectWorktrees } from './projectWorktrees'
 import { prAgentTargets } from './prAgentTargets'
 import { withWorktreePath } from './prAgentPrompts'
-import { workspaceViews, viewKey, gridKey, groupGridKey, hasPaneGroups, paneGroupOf, shownPaneGroup, savedPaneGroups, PANE_GROUP_ID, leafViewPath, isTabLeaf, addTabLeaf, gridLeafFor, pruneTree } from './paneViews'
+import { workspaceViews, viewKey, gridKey, groupGridKey, hasPaneGroups, paneGroupOf, shownPaneGroup, savedPaneGroups, paneGroupNote, cleanGroupNote, groupNoteKey, groupNoteStep, PANE_GROUP_ID, leafViewPath, isTabLeaf, addTabLeaf, gridLeafFor, pruneTree } from './paneViews'
 import { isNearGrid, tileTree, withoutLeaves, savedGridModes, gridModeFields } from './paneGrid'
 import { createPortScanner, browserUrlForPort, addressForPort } from './portScanner'
 import { allowedBrowserUrl, BLANK_URL, displayUrl } from '../../shared/browserUrl'
@@ -77,6 +77,7 @@ import { stableComputed } from './stableComputed'
 import { activity, recordActivity, loadActivity, saveActivityNow, activityChanged, trimCount as activityTrimCount } from './activityStore'
 import ActivityPanel from './components/ActivityPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import GroupNoteDialog from './components/GroupNoteDialog.vue'
 import CookieImportDialog from './components/CookieImportDialog.vue'
 import LiveShareDialog from './components/LiveShareDialog.vue'
 import LiveShareAsk from './components/LiveShareAsk.vue'
@@ -1474,7 +1475,7 @@ function groupStrip(ws, view) {
       if (state === 'waiting' || state === 'approval') g.waiting++
       else if (state === 'working') g.working++
     })
-  return { wsId: ws.id, shown, full: list.length >= MAX_PANE_GROUPS, list: list.map((g) => ({ ...g, count: 0, waiting: 0, working: 0, ...panes[g.id] })) }
+  return { wsId: ws.id, shown, full: list.length >= MAX_PANE_GROUPS, list: list.map((g) => ({ ...g, note: paneGroupNote(ws, g.id), count: 0, waiting: 0, working: 0, ...panes[g.id] })) }
 }
 // Show a group: the pane last used there, or its launcher when it is empty.
 function showPaneGroup(ws, id) {
@@ -1576,6 +1577,113 @@ function removePaneGroup(ws, id) {
   refitSoon()
   scheduleSave()
 }
+// --- A group's instruction (paneViews.js) ---------------------------------------------
+// Written once for a group (its tab's button), given to each of its agents:
+// at once to those there, then to one that joins the group or starts a new
+// conversation. A team member reads it with its team messages (never typed
+// into its terminal); another agent has it typed once it is quiet.
+const groupNoteEdit = ref(null) // { wsId, id, name, note, agents }
+function toldGroupNote(v) {
+  return v && typeof v === 'object' && typeof v.key === 'string' && v.key && v.key.length <= 120 ? { key: v.key, session: typeof v.session === 'string' ? v.session.slice(0, 80) : '' } : undefined
+}
+// The agents of a group (the project folder's: a task copy's are in none).
+function groupAgents(ws, id) {
+  const out = []
+  if (ws && ws.tree)
+    forEachLeaf(ws.tree, (leaf) => {
+      if (isAgentLeaf(leaf) && !viewKey(leaf, ws.cwd) && paneGroupOf(ws, leaf) === id) out.push(leaf)
+    })
+  return out
+}
+function editGroupNote(ws, id) {
+  if (!canGroupPanes(ws) || !hasPaneGroups(ws)) return
+  const group = paneGroupList(ws).find((g) => g.id === id)
+  if (!group) return
+  groupNoteEdit.value = { wsId: ws.id, id, name: group.name, note: paneGroupNote(ws, id), agents: groupAgents(ws, id).length }
+}
+// Saved: every agent of the group hears it, also when the words did not
+// change (the way to give it again by hand).
+function saveGroupNote(text) {
+  const edit = groupNoteEdit.value
+  groupNoteEdit.value = null
+  const ws = edit && wsById(edit.wsId)
+  if (!ws || !canGroupPanes(ws) || !hasPaneGroups(ws)) return
+  const note = cleanGroupNote(text)
+  if (edit.id) {
+    const g = ws.paneGroups.list.find((x) => x.id === edit.id)
+    if (!g) return
+    if (note) g.note = note
+    else delete g.note
+  } else if (note) ws.paneGroups.mainNote = note
+  else delete ws.paneGroups.mainNote
+  const agents = groupAgents(ws, edit.id)
+  if (note) for (const leaf of agents) delete leaf.groupNoteTold
+  scheduleSave()
+  syncGroupNotes()
+  if (note)
+    showToast(
+      agents.length === 1
+        ? t('app.paneGroups.noteSentOne', 'Instruction saved for “{{name}}” and given to its agent.', { name: edit.name })
+        : agents.length
+          ? t('app.paneGroups.noteSent', 'Instruction saved for “{{name}}” and given to its {{count}} agents.', { name: edit.name, count: agents.length })
+          : t('app.paneGroups.noteSaved', 'Instruction saved for “{{name}}”. Agents you open there will get it.', { name: edit.name }),
+      { timeout: 4000 }
+    )
+  else showToast(t('app.paneGroups.noteRemoved', 'Instruction removed for “{{name}}”.', { name: edit.name }), { timeout: 4000 })
+}
+// What an agent's group asks of it now: { key, name, note } (key '' for none).
+function wantedGroupNote(ws, leaf) {
+  if (!canGroupPanes(ws) || !hasPaneGroups(ws) || viewKey(leaf, ws.cwd)) return { key: '', name: '', note: '' }
+  const id = paneGroupOf(ws, leaf)
+  const note = paneGroupNote(ws, id)
+  return { key: groupNoteKey(id, note), name: paneGroupName(ws, leaf), note }
+}
+function groupNoteText(wanted) {
+  // One line: never typed line by line into a terminal.
+  const words = wanted.note.split(/\n+/).map((l) => l.trim()).filter(Boolean).join(' / ')
+  return `[Tessel] Instruction from the user for the agents of the group of panes "${wanted.name}", yours. It replaces any earlier group instruction and holds until the user changes it; no answer is needed: ${words}` // i18n-ignore
+}
+const GROUP_NOTE_GONE = '[Tessel] The instruction the user gave your group of panes no longer holds (the user removed it, or moved you out of that group). No answer is needed.' // i18n-ignore
+// Each agent whose group's instruction is not the one it was given hears it.
+// One that sleeps, waits to be started or is out of usage hears it later.
+function syncGroupNotes() {
+  for (const ws of workspaces.value) {
+    if (!ws.tree || liveShare.isGuestWs(ws)) continue
+    forEachLeaf(ws.tree, (leaf) => {
+      if (!isAgentLeaf(leaf) || leaf.sleeping || leaf.held || leaf.agentMissing || limits[leaf.id]) return
+      const wanted = wantedGroupNote(ws, leaf)
+      const step = groupNoteStep(leaf.groupNoteTold, wanted.key, leaf.sessionId)
+      if (!step) return
+      if (step.told) leaf.groupNoteTold = step.told
+      else delete leaf.groupNoteTold
+      scheduleSave()
+      if (!step.say) return
+      const text = step.say === 'set' ? groupNoteText(wanted) : GROUP_NOTE_GONE
+      if (leaf.team && noticeAgents([leaf], text, leaf.team, { source: 'tessel', scope: 'group', teamId: leaf.team })) return
+      // A new agent needs a moment to start (and may ask to trust the folder).
+      const startedAt = Number(leaf.launchedAt) || 0
+      deliverToAgent(leaf.id, text, { source: 'tessel', scope: 'group', waitIdle: true, notBefore: Date.now() - startedAt < 8000 ? startedAt + 8000 : 0 })
+    })
+  }
+}
+// What it depends on, as one string: a group's words, who is in it, each
+// agent's conversation, and whether it can hear it now.
+const groupNoteState = computed(() => {
+  const out = []
+  for (const ws of workspaces.value) {
+    if (!ws.tree) continue
+    forEachLeaf(ws.tree, (leaf) => {
+      if (!isAgentLeaf(leaf)) return
+      const key = wantedGroupNote(ws, leaf).key
+      const told = leaf.groupNoteTold
+      if (!key && !told) return
+      out.push([leaf.id, key, leaf.sessionId || '', told ? `${told.key}@${told.session}` : '', leaf.sleeping ? 1 : 0, leaf.held ? 1 : 0, leaf.agentMissing ? 1 : 0, limits[leaf.id] ? 1 : 0].join('|'))
+    })
+  }
+  return out.join('\n')
+})
+watch(groupNoteState, (now) => now && syncGroupNotes())
+
 // The × of its tab: asked first.
 async function askRemovePaneGroup(ws, id) {
   const list = paneGroupList(ws)
@@ -2369,6 +2477,8 @@ function replaceNode(node, targetId, make) {
     // A pane restarted, reconnected or turned into a chat stays in its group.
     const next = make(node)
     if (next && next.type === 'leaf' && next !== node && node.paneGroup) next.paneGroup = node.paneGroup
+    // And what it was told of its group's instruction (syncGroupNotes).
+    if (next && next.type === 'leaf' && next !== node && node.groupNoteTold && !next.groupNoteTold) next.groupNoteTold = node.groupNoteTold
     return next
   }
   return {
@@ -2488,6 +2598,7 @@ function serializeNode(node) {
       maxPermissions: node.maxPermissions === 'manual' ? 'manual' : undefined,
       worktree: node.worktree || undefined,
       paneGroup: node.paneGroup || undefined,
+      groupNoteTold: toldGroupNote(node.groupNoteTold),
       // Came with a layout from elsewhere: not started until the person writes to it.
       held: node.held === true ? true : undefined
     }
@@ -2541,6 +2652,7 @@ function serializeNode(node) {
       num: node.num || null,
       paneName: node.paneName || undefined,
       paneGroup: node.paneGroup || undefined,
+      groupNoteTold: toldGroupNote(node.groupNoteTold),
       team: node.team || null,
       teamTools: !!node.teamTools,
       toolsVersion: node.toolsVersion || null,
@@ -2594,6 +2706,7 @@ async function deserializeNode(snap, cwd = null, attaching = null, startAsleep =
   const node = await restoreNode(snap, cwd, attaching, startAsleep)
   // Its group of panes (paneViews.js), whatever kind of pane it is.
   if (node && node.type === 'leaf' && typeof snap.paneGroup === 'string' && PANE_GROUP_ID.test(snap.paneGroup)) node.paneGroup = snap.paneGroup
+  if (node && node.type === 'leaf' && toldGroupNote(snap.groupNoteTold)) node.groupNoteTold = toldGroupNote(snap.groupNoteTold)
   return node
 }
 async function restoreNode(snap, cwd, attaching, startAsleep) {
@@ -4532,6 +4645,7 @@ provide('panelCtx', {
   newPaneGroup: (wsId) => newPaneGroup(wsById(wsId)),
   renamePaneGroup: (wsId, id, name) => renamePaneGroup(wsById(wsId), id, name),
   removePaneGroup: (wsId, id) => askRemovePaneGroup(wsById(wsId), id),
+  editGroupNote: (wsId, id) => editGroupNote(wsById(wsId), id),
   canArrangePanes: (id) => canArrangePanes(wsOfLeaf(id), id),
   restartLeaf,
   restartWithPermissions,
@@ -15177,6 +15291,7 @@ function dialogOpen() {
     githubOpen.value ||
     linearOpen.value ||
     !!confirmState.value ||
+    !!groupNoteEdit.value ||
     approvalOnScreen.value ||
     !!imageView.value ||
     !!fileView.value ||
@@ -16710,6 +16825,15 @@ onBeforeUnmount(() => {
       :title="imageView.title"
       :file="imageView.file"
       @close="imageView = null"
+    />
+
+    <GroupNoteDialog
+      v-if="groupNoteEdit"
+      :name="groupNoteEdit.name"
+      :note="groupNoteEdit.note"
+      :agents="groupNoteEdit.agents"
+      @save="saveGroupNote"
+      @cancel="groupNoteEdit = null"
     />
 
     <ConfirmDialog

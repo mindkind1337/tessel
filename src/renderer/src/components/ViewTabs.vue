@@ -6,7 +6,7 @@
 // Terminal tab, and in the header of the editor or browser on screen, so it
 // is always the one line at the top: Terminal first, always.
 import { computed, inject } from 'vue'
-import { Globe, Plus, SquareTerminal, X } from 'lucide-vue-next'
+import { Globe, Plus, ScrollText, SquareTerminal, X } from 'lucide-vue-next'
 import { t } from '../i18n'
 import { docPathOf, samePath, pathKey } from '../editor/editorTabs'
 import { docs } from '../editor/documents'
@@ -22,7 +22,7 @@ const props = defineProps({
   // The tab on screen: 'terminal' or a pane's id.
   shown: { type: String, default: 'terminal' },
   // The project's groups of panes (App.vue groupStrip): { wsId, shown, full,
-  // list: [{ id, name, count, waiting, working }] }; the list is empty until
+  // list: [{ id, name, note, count, waiting, working }] }; the list is empty until
   // the first group is made, null where there can be none. Each is a tab in
   // place of Terminal: click to show it, double-click to rename it, drop a
   // pane on it; the + after them makes one.
@@ -86,6 +86,7 @@ function groupHint(g) {
   const lines = [g.name, g.count === 1 ? t('app.status.paneOne', '1 pane') : t('app.status.panes', '{{count}} panes', { count: g.count })]
   if (g.working) lines.push(t('app.status.working', '{{count}} working', { count: g.working }))
   if (g.waiting) lines.push(t('app.status.waiting', '{{count}} waiting for you', { count: g.waiting }))
+  if (g.note) lines.push(t('app.paneGroups.noteHint', 'Instruction for its agents: {{note}}', { note: g.note.length > 200 ? `${g.note.slice(0, 200)}…` : g.note }))
   lines.push(t('app.paneGroups.hint', 'Double-click to rename. Drop a pane here to move it to this group.'))
   return lines.join('\n')
 }
@@ -200,6 +201,21 @@ function onAuxClick(e, tab) {
       <template v-if="tab.group && !isEditing(tab)">
         <span class="view-tab-count" data-test="group-count" aria-hidden="true">{{ tab.group.count }}</span>
         <span v-if="!isActive(tab) && (tab.group.waiting || tab.group.working)" class="view-tab-state" :class="tab.group.waiting ? 'waiting' : 'working'" data-test="group-state" aria-hidden="true"></span>
+        <!-- Its instruction for its agents: lit when it has one. -->
+        <button
+          v-if="ctx && ctx.editGroupNote"
+          type="button"
+          class="view-tab-close view-tab-note"
+          :class="{ on: !!tab.group.note }"
+          tabindex="-1"
+          data-test="group-note"
+          :title="tab.group.note ? t('app.paneGroups.noteEdit', 'Change the instruction given to this group’s agents') : t('app.paneGroups.noteAdd', 'Write an instruction for this group’s agents')"
+          :aria-label="tab.group.note ? t('app.paneGroups.noteEdit', 'Change the instruction given to this group’s agents') : t('app.paneGroups.noteAdd', 'Write an instruction for this group’s agents')"
+          @click.stop="ctx.editGroupNote(groups.wsId, tab.group.id)"
+          @dblclick.stop
+        >
+          <ScrollText :size="12" aria-hidden="true" />
+        </button>
         <button
           v-if="tab.group.id && ctx && ctx.removePaneGroup"
           type="button"
@@ -408,6 +424,10 @@ function onAuxClick(e, tab) {
 .view-tab:hover .view-tab-close,
 .view-tab.active .view-tab-close {
   visibility: visible;
+}
+.view-tab-note.on {
+  visibility: visible;
+  color: var(--accent);
 }
 .view-tab-close:hover {
   background: var(--surface-3);
