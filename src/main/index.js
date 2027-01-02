@@ -3549,7 +3549,9 @@ ipcMain.handle('tesselSync:restart', (event) => {
     return { ok: false, reason: 'spawn' }
   }
   log.info('sync', 'restarting on the user\'s request, to apply settings from another computer') // i18n-ignore
-  setTimeout(() => app.exit(0), 700)
+  // The browser's pages first (browserGuest.js leavePages): this exit skips their leaving.
+  const left = browserGuests.leaveAllPages()
+  setTimeout(() => left.finally(() => app.exit(0)), 700)
   return { ok: true }
 })
 app.on('will-quit', () => settingsSync.close())
@@ -5923,7 +5925,7 @@ const updater = createUpdater({
     // Installing: the window closes without asking (the user chose to install).
     appQuitting = true
     // The chat agents too: before-quit skips its shutdown after this one.
-    await Promise.allSettled([shutdownTerminals({ keepShare: true }), chatSessions.closeAll({ kill: true })])
+    await Promise.allSettled([shutdownTerminals({ keepShare: true }), chatSessions.closeAll({ kill: true }), browserGuests.leaveAllPages()])
     shutdownDone = true
   },
   // The installer never started: back to a normal running app (the
@@ -5969,7 +5971,9 @@ ipcMain.handle('devUpdate:restart', (event) => {
     return { ok: false, reason: 'spawn' }
   }
   log.info('dev-update', 'restarting on the user\'s request: the next Tessel starts when this one is gone') // i18n-ignore
-  setTimeout(() => app.exit(0), 700)
+  // The browser's pages first (browserGuest.js leavePages): this exit skips their leaving.
+  const left = browserGuests.leaveAllPages()
+  setTimeout(() => left.finally(() => app.exit(0)), 700)
   return { ok: true }
 })
 // --- Export / import of the settings (settingsBackup.js) ---------------------
@@ -6887,5 +6891,5 @@ app.on('before-quit', (event) => {
   if (shutdownDone) return
   event.preventDefault()
   shutdownDone = true
-  Promise.allSettled([accounts.close(), usageStats.close(), shutdownTerminals(), chatSessions.closeAll({ kill: true }), settingsSync.flushAtQuit()]).finally(() => app.quit())
+  Promise.allSettled([accounts.close(), usageStats.close(), shutdownTerminals(), chatSessions.closeAll({ kill: true }), settingsSync.flushAtQuit(), browserGuests.leaveAllPages()]).finally(() => app.quit())
 })

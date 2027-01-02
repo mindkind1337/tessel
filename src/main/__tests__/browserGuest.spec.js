@@ -1336,13 +1336,13 @@ describe('what the pages use, and putting them to sleep', () => {
     ])
   })
 
-  it("ends the page's process and its own frames', says it first, and logs no failure", () => {
+  it("ends the page's process and its own frames', says it first, and logs no failure", async () => {
     const kill = vi.fn()
     const s = setup({ killProcess: kill })
     const a = page(s, 7, 500, [501, 502])
     // Another page, awake: one of its frames runs in 502 too.
     const b = page(s, 8, 510, [502])
-    const res = s.call('browser:sleepPages', [7])
+    const res = await s.call('browser:sleepPages', [7])
     expect(res).toEqual({ ok: true, slept: 1, kept: 0 })
     expect(a.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
     expect(a.saidFirst).toBe(true)
@@ -1357,18 +1357,18 @@ describe('what the pages use, and putting them to sleep', () => {
       { id: 8, pids: [510, 502] }
     ])
     // Asleep already: nothing more.
-    expect(s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 0, kept: 0 })
+    expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 0, kept: 0 })
     // A process that ends by itself later is still a failure, logged.
     b.emit('render-process-gone', ev(), { reason: 'oom', exitCode: 1 })
     expect(s.log.warn).toHaveBeenCalledTimes(1)
   })
 
-  it('all of them: a frame process they share ends once', () => {
+  it('all of them: a frame process they share ends once', async () => {
     const kill = vi.fn()
     const s = setup({ killProcess: kill })
     page(s, 7, 500, [502])
     page(s, 8, 510, [502])
-    expect(s.call('browser:sleepPages', [7, 8, 7], { keepAudible: true })).toEqual({ ok: true, slept: 2, kept: 0 })
+    expect(await s.call('browser:sleepPages', [7, 8, 7], { keepAudible: true })).toEqual({ ok: true, slept: 2, kept: 0 })
     expect(asleep(s)).toEqual([
       [7, true],
       [8, true]
@@ -1376,7 +1376,7 @@ describe('what the pages use, and putting them to sleep', () => {
     expect(kill.mock.calls.map((c) => c[0])).toEqual([502])
   })
 
-  it('leaves awake a page an agent drives, one playing sound (when asked), one sharing its process with one that stays awake', () => {
+  it('leaves awake a page an agent drives, one playing sound (when asked), one sharing its process with one that stays awake', async () => {
     const kill = vi.fn()
     const s = setup({ killProcess: kill, agentControlsPage: (id) => id === 7 })
     const driven = page(s, 7, 500)
@@ -1385,18 +1385,18 @@ describe('what the pages use, and putting them to sleep', () => {
     const twin = page(s, 9, 520)
     page(s, 10, 520)
     const quiet = page(s, 11, 530)
-    expect(s.call('browser:sleepPages', [7, 8, 9, 11], { keepAudible: true })).toEqual({ ok: true, slept: 1, kept: 3 })
+    expect(await s.call('browser:sleepPages', [7, 8, 9, 11], { keepAudible: true })).toEqual({ ok: true, slept: 1, kept: 3 })
     expect(driven.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(loud.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(twin.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(quiet.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
     expect(asleep(s)).toEqual([[11, true]])
     // One page, on its own word: sound does not keep it awake.
-    expect(s.call('browser:sleepPages', [8])).toEqual({ ok: true, slept: 1, kept: 0 })
+    expect(await s.call('browser:sleepPages', [8])).toEqual({ ok: true, slept: 1, kept: 0 })
     expect(kill).not.toHaveBeenCalled()
   })
 
-  it("never a process one of Tessel's windows, a popup or DevTools runs in; none when that cannot be read", () => {
+  it("never a process one of Tessel's windows, a popup or DevTools runs in; none when that cannot be read", async () => {
     const kill = vi.fn()
     // A popup window of a page, with a frame in 503; DevTools in 504.
     const popup = { isDestroyed: () => false, getOSProcessId: () => 600, mainFrame: { framesInSubtree: [{ osProcessId: 600 }, { osProcessId: 503 }] } }
@@ -1404,7 +1404,7 @@ describe('what the pages use, and putting them to sleep', () => {
     const s = setup({ killProcess: kill, others: [popup, devtools] })
     // Frames in: Tessel's main process, its window's, the popup's, DevTools', and one of its own.
     page(s, 7, 500, [process.pid, 100, 503, 504, 505])
-    expect(s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+    expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
     expect(kill.mock.calls.map((c) => c[0])).toEqual([505])
 
     // A page that stays awake whose frames cannot be read just then: no frame's process is ended.
@@ -1417,25 +1417,25 @@ describe('what the pages use, and putting them to sleep', () => {
         throw new Error('frame disposed')
       }
     })
-    expect(s2.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+    expect(await s2.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
     expect(kill2).not.toHaveBeenCalled()
 
     // Electron without the list of every webContents: the same.
     const kill3 = vi.fn()
     const s3 = setup({ killProcess: kill3, noAll: true })
     const g3 = page(s3, 7, 500, [501])
-    expect(s3.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+    expect(await s3.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
     expect(g3.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
     expect(kill3).not.toHaveBeenCalled()
   })
 
-  it("a page whose process did not end keeps its frames' processes; closed meanwhile, nothing is said", () => {
+  it("a page whose process did not end keeps its frames' processes; closed meanwhile, nothing is said", async () => {
     vi.useFakeTimers()
     try {
       const kill = vi.fn()
       const s = setup({ killProcess: kill })
       const g = page(s, 7, 500, [501], { forcefullyCrashRenderer: vi.fn() })
-      expect(s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+      expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
       expect(kill).not.toHaveBeenCalled()
       g.destroyed = true
       g.emit('destroyed')
@@ -1447,48 +1447,79 @@ describe('what the pages use, and putting them to sleep', () => {
     }
   })
 
-  it("only on Tessel's window's word, only its own pages", () => {
+  it("only on Tessel's window's word, only its own pages", async () => {
     const s = setup()
     const g = page(s, 7, 500)
-    expect(s.handlers['browser:sleepPages']({ sender: new EventEmitter() }, [7])).toEqual({ ok: false, slept: 0, kept: 0 })
-    expect(s.handlers['browser:sleepPages']({ sender: g }, [7])).toEqual({ ok: false, slept: 0, kept: 0 })
-    for (const ids of [null, 'x', {}, [8, '7', 7.5, null, NaN, {}]]) expect(s.call('browser:sleepPages', ids)).toEqual({ ok: true, slept: 0, kept: 0 })
+    expect(await s.handlers['browser:sleepPages']({ sender: new EventEmitter() }, [7])).toEqual({ ok: false, slept: 0, kept: 0 })
+    expect(await s.handlers['browser:sleepPages']({ sender: g }, [7])).toEqual({ ok: false, slept: 0, kept: 0 })
+    for (const ids of [null, 'x', {}, [8, '7', 7.5, null, NaN, {}]]) expect(await s.call('browser:sleepPages', ids)).toEqual({ ok: true, slept: 0, kept: 0 })
     const other = page(s, 9, 510)
     other.session = fakeSession()
     const win = page(s, 10, 520)
     win.getType = () => 'window'
-    expect(s.call('browser:sleepPages', [9, 10])).toEqual({ ok: true, slept: 0, kept: 0 })
+    expect(await s.call('browser:sleepPages', [9, 10])).toEqual({ ok: true, slept: 0, kept: 0 })
     expect(g.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(other.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(win.forcefullyCrashRenderer).not.toHaveBeenCalled()
     expect(asleep(s)).toEqual([])
   })
 
-  it('a page that could not be ended is said awake again', () => {
+  it('a page that could not be ended is said awake again', async () => {
     const s = setup()
     page(s, 7, 500, [], {
       forcefullyCrashRenderer: vi.fn(() => {
         throw new Error('no')
       })
     })
-    expect(s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 0, kept: 0 })
+    expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 0, kept: 0 })
     expect(asleep(s)).toEqual([
       [7, true],
       [7, false]
     ])
   })
 
-  it('a page whose process never ended is said awake again after a while', () => {
+  it('a page whose process never ended is said awake again after a while', async () => {
     vi.useFakeTimers()
     try {
       const s = setup()
       page(s, 7, 500, [], { forcefullyCrashRenderer: vi.fn() })
-      expect(s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+      expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
       vi.advanceTimersByTime(6000)
       expect(asleep(s)).toEqual([
         [7, true],
         [7, false]
       ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('a page told it is leaving (sign-ins kept)', () => {
+  it('before sleep and before a restart: the page hears it, then cookies and storage are written', async () => {
+    const s = setup()
+    s.ses.flushStorageData = vi.fn()
+    s.ses.cookies = { flushStore: vi.fn(() => Promise.resolve()) }
+    const g = s.attach({ id: 7 })
+    Object.assign(g, { getOSProcessId: () => 500, mainFrame: { framesInSubtree: [{ osProcessId: 500 }] }, isCrashed: () => false, forcefullyCrashRenderer: vi.fn(() => expect(s.ses.cookies.flushStore).toHaveBeenCalled()) })
+    s.winWc.mainFrame.framesInSubtree.push({ osProcessId: 500 })
+    expect(await s.call('browser:sleepPages', [7])).toEqual({ ok: true, slept: 1, kept: 0 })
+    expect(g.executeJavaScript.mock.calls[0][0]).toContain('beforeunload')
+    expect(g.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
+    await s.bg.leaveAllPages()
+    expect(s.ses.flushStorageData).toHaveBeenCalledTimes(2)
+  })
+
+  it('a page that never answers does not hold the quit', async () => {
+    vi.useFakeTimers()
+    try {
+      const s = setup()
+      const g = s.attach({ id: 7 })
+      g.executeJavaScript = vi.fn(() => new Promise(() => {}))
+      let done = false
+      s.bg.leaveAllPages().then(() => (done = true))
+      await vi.advanceTimersByTimeAsync(500)
+      expect(done).toBe(true)
     } finally {
       vi.useRealTimers()
     }

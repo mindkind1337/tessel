@@ -39,7 +39,9 @@ session and Live Share guests' pages get none of it.
 The status bar's Resource Manager lists every browser page with the memory and CPU its
 processes use, apart from Tessel's own (main, window, graphics). **Sleep all**, or the moon
 on one page, ends the page's processes and gives their memory back: the page keeps its
-address, its history and its sign-ins, and its pane shows **Wake** to load it again.
+address, its history and its sign-ins, and its pane shows **Wake** to load it again. Before a page
+sleeps, and before Tessel restarts or quits, each page is told it is leaving and cookies are
+written to disk, so sites stay signed in.
 
 What was not saved in the page is lost. Pages playing sound or driven by an agent stay awake
 when you sleep them all.

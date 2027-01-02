@@ -969,6 +969,46 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
       }
     }
   }
+  // A page about to lose its process without leaving (put to sleep, or Tessel
+  // restarting or quitting): told it is leaving, as a closed tab is, so a site
+  // that keeps its sign-in in memory and writes it only then (Discord) keeps
+  // you signed in; then cookies and site storage are written to disk, which
+  // Chromium otherwise does some seconds later. Bounded: it never holds a
+  // quit. -> a promise, never rejected.
+  const LEAVE_MS = 400
+  const FLUSH_MS = 1000
+  const LEAVE_CODE = "try{window.dispatchEvent(new Event('beforeunload',{cancelable:true}));window.dispatchEvent(new Event('pagehide'))}catch(e){};true" // i18n-ignore
+  const within = (p, ms) => {
+    let timer = null
+    return Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => (timer = setTimeout(r, ms)))]).finally(() => clearTimeout(timer))
+  }
+  async function leavePages(guests) {
+    const sessions = new Set()
+    const told = []
+    for (const guest of guests) {
+      try {
+        if (!guest || guest.isDestroyed() || (typeof guest.isCrashed === 'function' && guest.isCrashed())) continue
+        if (guest.session) sessions.add(guest.session)
+        if (/^https?:/i.test(guest.getURL()) && typeof guest.executeJavaScript === 'function') told.push(guest.executeJavaScript(LEAVE_CODE, false))
+      } catch {
+        // Gone meanwhile.
+      }
+    }
+    if (told.length) await within(Promise.allSettled(told), LEAVE_MS)
+    const flushed = []
+    for (const ses of sessions) {
+      try {
+        if (typeof ses.flushStorageData === 'function') ses.flushStorageData()
+        if (ses.cookies && typeof ses.cookies.flushStore === 'function') flushed.push(ses.cookies.flushStore())
+      } catch {
+        // A session being closed.
+      }
+    }
+    if (flushed.length) await within(Promise.allSettled(flushed), FLUSH_MS)
+  }
+  // Every page of the browser, before Tessel restarts or quits.
+  const leaveAllPages = () => leavePages([...attached]).catch(() => {})
+
   // Puts pages to sleep, on the user's word in Tessel's window: the page's
   // process is ended, which gives its memory back; the page keeps its
   // address, its history and its sign-ins (they are the session's), and its
@@ -980,7 +1020,7 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
   // -> { ok, slept, kept }
   const MAX_SLEEP = 500
   const SLEEP_SAID_MS = 5000
-  function sleepPages(ids, { keepAudible = false } = {}) {
+  async function sleepPages(ids, { keepAudible = false } = {}) {
     const res = { ok: true, slept: 0, kept: 0 }
     const win = getWindow()
     if (!win || win.isDestroyed() || !Array.isArray(ids)) return res
@@ -1041,9 +1081,11 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
         }, SLEEP_SAID_MS)
       })
     }
+    // Each page is told it is leaving first: its sign-in is kept.
+    await leavePages(targets.map((x) => x.guest)).catch(() => {})
     for (const x of targets) {
       try {
-        if (!x.guest.isCrashed()) x.guest.forcefullyCrashRenderer()
+        if (!x.guest.isDestroyed() && !x.guest.isCrashed()) x.guest.forcefullyCrashRenderer()
         res.slept++
       } catch (err) {
         const s = sleeping.get(x.id)
@@ -1292,7 +1334,7 @@ export function createBrowserGuests({ getWindow, send, log = null, screenshotDir
 
   purgeOldFiles()
 
-  return { downloads, attachToWindow, register, onWillAttach, onDidAttach, guestFor, guestById, pageById, capture, pick, shortcutOf, isScreenshot, browserSession, purgeOldFiles, saveFeedback, clearData, showContextMenu, runMenuItem, pageProcesses, sleepPages }
+  return { downloads, attachToWindow, register, onWillAttach, onDidAttach, guestFor, guestById, pageById, capture, pick, shortcutOf, isScreenshot, browserSession, purgeOldFiles, saveFeedback, clearData, showContextMenu, runMenuItem, pageProcesses, sleepPages, leaveAllPages }
 }
 
 export { shortcutOf }
